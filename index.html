@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Otosekai</title>
+    <meta
+      name="description"
+      content="Otosekai turns any song into a 3D world you can run through, in time with the music. Free, in your browser."
+    />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <svg hidden>
+      <symbol id="cup" viewBox="0 0 24 24">
+        <path
+          fill-rule="evenodd"
+          d="M2 5h16v2h1.500a4 4 0 0 1 0 8h-1.700A6 6 0 0 1 12 19H8a6 6 0 0 1-6-6zM18 9v4h1.500a2 2 0 0 0 0-4zM10 15.500l-3.600-3.500a2.100 2.100 0 0 1 3-3l.6.6.6-.6a2.100 2.100 0 0 1 3 3z"
+        />
+      </symbol>
+    </svg>
+    <main id="gate">
+      <canvas id="field" aria-hidden="true"></canvas>
+
+      <section class="hero" data-view="hero">
+        <a class="donate corner" href="https://ko-fi.com/adarsh67" target="_blank" rel="noopener"
+          ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#cup" /></svg
+          ><b><span>Support on </span>Ko-fi</b></a
+        >
+        <div class="name">
+          <svg class="mark" viewBox="0 0 96 96" aria-hidden="true">
+            <circle class="light" cx="48" cy="7" r="6.5" />
+            <path
+              d="M23 16.500h50v7.500H23zM32 27.500h9l2.800 7.500h-9zM64 27.500h-9l-2.800 7.500h9zM9 38.500h78v7.500H9z"
+            />
+            <path
+              fill-rule="evenodd"
+              d="M48 49.500a23 23 0 1 1 0 46a23 23 0 0 1 0-46zM32.300 69.800a16 16 0 0 1 31.400 0c-5.200 0-6.200-4.300-10.700-4.300-5 0-6 5.800-10.500 5.800-3.700 0-5.200-1.700-10.200-1.500zM32.300 75.800a16 16 0 0 0 31.400 0c-6 .3-7.400-3.300-10.700-3.300-4 0-5.300 5.800-10.500 5.800-4 0-5.200-2.600-10.200-2.500z"
+            /></svg
+          >Otosekai
+        </div>
+        <h1>Every song is a world</h1>
+        <div class="say">
+          <p>Otosekai turns any song into a 3D world and lets you run through it, in time with the music.</p>
+          <button class="pick" type="button">
+            <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Choose a song
+          </button>
+          <small>or drop one or more files anywhere on the page</small>
+        </div>
+      </section>
+
+      <section class="worlds tall" data-view="worlds">
+        <div class="pin">
+          <div class="calm">
+            <h2>Every part of a song is a new place</h2>
+            <p>
+              When the music changes, so does the world. There are eleven kinds of place, from a coast to a
+              lava field, and each song sets them out in its own order.
+            </p>
+          </div>
+          <div class="fast">
+            <h2>The sound picks the place</h2>
+            <p>
+              A quiet, deep passage becomes a crystal cave. A loud, busy one becomes a city at night. A
+              bright, light one goes up among the sky islands.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="run tall" data-view="run">
+        <div class="pin">
+          <h2>Run to the beat</h2>
+          <div>
+            <ul class="moves">
+              <li><b>Jump</b> over the barriers</li>
+              <li><b>Roll</b> under the signs</li>
+              <li><b>Change lane</b> to pass trucks and rocks</li>
+            </ul>
+            <p>
+              Every obstacle lands on a beat. If you hit one, the music goes dull for a second and you keep
+              running. There is no game over, but you get faster until the song ends.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="builds" data-view="builds">
+        <div class="pin">
+          <h2>How a song becomes a world</h2>
+          <figure>
+            <svg
+              viewBox="0 0 1000 300"
+              role="img"
+              aria-label="The loudness of a real song drawn as hills, with lights along them"
+            >
+              <defs>
+                <pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse">
+                  <circle cx="3.5" cy="3.5" r="2.1" fill="#fff" />
+                </pattern>
+                <mask id="sieve" maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="300">
+                  <rect width="1000" height="300" fill="url(#dots)" />
+                </mask>
+                <linearGradient id="heat" gradientUnits="userSpaceOnUse" x1="0" y1="300" x2="0" y2="55">
+                  <stop style="stop-color: var(--low)" />
+                  <stop offset=".55" style="stop-color: var(--mid)" />
+                  <stop offset="1" style="stop-color: var(--high)" />
+                </linearGradient>
+                <clipPath id="clip"><rect y="-60" width="1000" height="400" /></clipPath>
+              </defs>
+              <g mask="url(#sieve)">
+                <path id="ghost" />
+                <path id="hills" clip-path="url(#clip)" />
+              </g>
+              <g id="lamps" />
+              <g id="head">
+                <circle r="19" />
+                <circle r="8" />
+              </g>
+            </svg>
+            <ul>
+              <li><b>Loudness</b>Sets the height of the buildings, cliffs and sea rocks.</li>
+              <li><b>Beat</b>Places the street lamps, the obstacles and the waves.</li>
+              <li><b>The drop</b>Gets a ring over the road, drawn from the whole song.</li>
+              <li><b>Melody</b>Bends the road and lays out the notes you collect.</li>
+            </ul>
+          </figure>
+        </div>
+      </section>
+
+      <section class="drop tall" data-view="drop">
+        <div class="pin">
+          <h2>The drop</h2>
+          <p>
+            Otosekai finds the biggest moments in your song. At each one the fog clears, the world lights up,
+            and a jetpack is waiting.
+          </p>
+        </div>
+      </section>
+
+      <section class="globe tall" data-view="globe">
+        <div class="pin">
+          <h2><span>One song.</span> <span>One world.</span></h2>
+          <p>The same song always makes the same world. A different song makes a different one.</p>
+        </div>
+      </section>
+
+      <section class="notes" data-view="notes">
+        <dl>
+          <dt>Is my song uploaded?</dt>
+          <dd>No. It is read and played in your browser, and never leaves your device.</dd>
+          <dt>What can I play?</dt>
+          <dd>
+            MP3, WAV, FLAC and M4A files. Spotify and YouTube links don't work, because those services don't
+            share the audio itself. On an iPhone or iPad, pick a song saved in the Files app.
+          </dd>
+          <dt>Can I play several songs in a row?</dt>
+          <dd>Yes. Choose or drop more than one file, and each song starts after the one before it.</dd>
+          <dt>What do I need?</dt>
+          <dd>
+            A recent browser on a computer, phone or tablet. Use the keyboard, or swipe on a touch screen.
+          </dd>
+          <dt>How much does it cost?</dt>
+          <dd>Nothing. Every song and every world is free, and donations are optional.</dd>
+        </dl>
+      </section>
+
+      <footer data-view="end">
+        <h2>Pick a song</h2>
+        <button class="pick" type="button">
+          <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Choose a song
+        </button>
+        <p>Otosekai is free and in active development. Built with TypeScript and Three.js.</p>
+        <div class="give">
+          <a class="donate" href="https://ko-fi.com/adarsh67" target="_blank" rel="noopener"
+            ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#cup" /></svg>Support on Ko-fi</a
+          ><button class="upi donate" type="button">Pay with UPI</button>
+        </div>
+      </footer>
+
+      <input type="file" id="file" accept="audio/*" multiple hidden /><input
+        type="file"
+        id="files"
+        accept="audio/*"
+        multiple
+        hidden
+      />
+      <div id="panel" hidden>
+        <i id="mini" aria-hidden="true"></i><span id="msg" role="status"></span
+        ><span id="ways" hidden
+          ><button id="run" data-go type="button">Run</button
+          ><button class="more" type="button">Add songs</button
+          ><button class="setup" type="button">Settings</button></span
+        >
+        <ol class="queue" aria-label="Up next" hidden></ol>
+      </div>
+    </main>
+    <div id="wipe" hidden></div>
+    <div id="hud"></div>
+    <div id="score" aria-hidden="true">
+      <i id="done"></i><b id="points">0</b><span id="streak"></span>
+      <ul id="gear"></ul>
+    </div>
+    <dialog id="menu" aria-labelledby="paused">
+      <h2 id="paused">Paused</h2>
+      <button id="stay" class="main" type="button" autofocus>Continue</button
+      ><button data-go type="button">Start again</button><button class="more" type="button">Add songs</button
+      ><button class="setup" type="button">Settings</button
+      ><button class="other" type="button">Choose another song</button>
+      <ol class="queue" aria-label="Up next" hidden></ol>
+    </dialog>
+    <dialog id="result" aria-labelledby="played">
+      <h2 id="played" tabindex="-1" autofocus></h2>
+      <p id="total"></p>
+      <p id="against"></p>
+      <svg
+        id="shape"
+        viewBox="0 0 717 95"
+        role="img"
+        aria-label="The song from start to end, with the notes you caught and the places you hit something"
+      ></svg>
+      <p class="key"><i></i>Notes caught <i class="miss"></i>Missed <i class="hit"></i>Hit something</p>
+      <dl id="facts"></dl>
+      <div id="soon" hidden>
+        <span id="soonmsg" role="status"></span><button id="skip" class="main" type="button">Play now</button
+        ><button id="wait" type="button">Wait</button>
+      </div>
+      <div class="next">
+        <button data-go class="main" type="button">Run again</button
+        ><button id="another" class="main" type="button">Play another song</button
+        ><button id="level" type="button"></button><button id="swap" type="button"></button
+        ><button class="setup" type="button">Settings</button
+        ><a class="donate" href="https://ko-fi.com/adarsh67" target="_blank" rel="noopener"
+          ><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#cup" /></svg>Support on Ko-fi</a
+        ><button class="upi" type="button">Pay with UPI</button>
+      </div>
+      <button class="other" type="button">Back to the home page</button>
+    </dialog>
+    <dialog id="upi" aria-labelledby="upiname">
+      <h2 id="upiname">Pay with UPI</h2>
+      <img src="/upi.svg" alt="QR code for paying adarsh67@upi" width="240" height="240" />
+      <p>Scan this with any UPI app, or pay to <b>adarsh67@upi</b>.</p>
+      <a class="donate" href="upi://pay?pa=adarsh67@upi&amp;pn=Adarsh&amp;cu=INR&amp;tn=Otosekai"
+        >Open a UPI app</a
+      >
+      <button id="copy" type="button">Copy the UPI ID</button>
+      <button id="paid" class="main" type="button">Done</button>
+    </dialog>
+    <dialog id="setup" aria-labelledby="settings">
+      <h2 id="settings">Settings</h2>
+      <form id="choices"></form>
+      <p>Difficulty, world and runner change the next time you start a song.</p>
+      <button id="shut" class="main" type="button">Done</button>
+    </dialog>
+    <p id="swipes">Swipe left or right to change lane, up to jump, down to roll</p>
+    <button id="halt" type="button" aria-label="Pause">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg>
+    </button>
+    <dl id="guide" aria-label="Controls">
+      <dt><kbd>A</kbd><kbd>D</kbd></dt>
+      <dd>Change lane</dd>
+      <dt><kbd>W</kbd></dt>
+      <dd>Jump</dd>
+      <dt><kbd>S</kbd></dt>
+      <dd>Roll</dd>
+      <dt><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></dt>
+      <dd>Work too</dd>
+      <dt><kbd>Esc</kbd></dt>
+      <dd>Pause</dd>
+      <dt><kbd>H</kbd></dt>
+      <dd>Hide controls</dd>
+    </dl>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
