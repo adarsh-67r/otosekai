@@ -267,7 +267,7 @@ export class RunView {
     const beats = track.beats,
       arrive = (t: number) => {
         const i = beats.indexOf(t),
-          k = Math.ceil(2.2 / (beats[1] - beats[0]));
+          k = Math.ceil(2.2 / ((beats[i] - beats[Math.max(0, i - 4)]) / Math.min(4, i || 1) || 0.5));
         return still || i < k ? -1e6 : along(beats[i - k]);
       };
     for (const town of [true, false]) {
@@ -321,13 +321,13 @@ export class RunView {
                 vHue=hue;
                 vK=where;
                 vec3 p=position, n=normal, o=vec3(0.);
-                float bass=uBeat*uLevel.x, seat=instanceMatrix[3].z;
+                float bass=uKick*1.3, seat=instanceMatrix[3].z;
                 ${
                   kind === 'high'
                     ? `float hang=${town ? 'step(abs(p.x),1.26)' : 'step(.5,part)*step(1.55,p.y)'},a=(.10*sin(uTime*2.3+seat)+.2*bass*sin(seat*3.+p.x*2.))*hang;p.yz=vec2(2.35,0.)+mat2(cos(a),sin(a),-sin(a),cos(a))*(p.yz-vec2(2.35,0.));` // hung from its beam, so it swings
                     : town && kind === 'full'
                       ? 'if(p.y>.75){p.y+=.09*bass;p.x+=(p.y-.75)*.035*bass*sin(seat);}' // a truck bounces on its wheels
-                      : 'p.y*=1.+.09*bass;p.xz*=1.-.03*bass;'
+                      : 'p.y*=1.+.09*bass;p.xz*=1.-.03*bass;p.x+=.045*uSnare*sin(uTime*55.+seat)*smoothstep(0.,1.,p.y);'
                 } if(far<60.){
                   ${kind === 'full' ? 'o.y=26.*(1.-k*k);' : 'p.y*=k*k;'}p.y*=1.+(far>0.?-.34*exp(-far*.32)*cos(far*.95):0.);
                   if(k<=0.)p*=0.;
@@ -359,7 +359,7 @@ export class RunView {
                   float out_=max(vG, vB);
                   if(out_>=1.||hash(floor(gl_FragCoord.xy*.5))<out_)discard;
                   vec3 warn=${WARN[kind]}, n=normalize(vN), v=normalize(vW-cameraPosition);
-                  float near=exp(-max(0., -vW.z-uPlay)*.03), beat=uBeat*uLevel.x;
+                  float near=exp(-max(0., -vW.z-uPlay)*.03), beat=uKick;
                   vec3 base=${town ? (kind === 'full' ? 'vHue*(abs(n.x)>.7?.8+.3*smoothstep(-.4,.4,sin(vL.z*26.)):1.)*(1.-.45*smoothstep(1.3,.4,vL.y+.5*soft(vL.xz*5.+vL.y*3.)))' : 'vec3(.07,.075,.085)') : kind === 'full' ? 'vHue*(.4+.7*soft(vL.xy*2.3+vL.z*vec2(1.7,-1.3))+.5*soft(vL.zy*7.+vL.x*vec2(5.,3.)))' : `mix(vHue,vec3(.27,.17,.095),.72)*(.45+.6*soft(${kind === 'high' ? 'abs(vL.x)>1.1&&vL.y<2.2?vec2((vL.x+vL.z)*17.,vL.y*1.6):' : ''}vec2((vL.y+vL.z)*17.,vL.x*1.6))+.45*soft(vL.xy*23.+vL.z*19.))`};
                   ${!town && kind === 'low' ? 'if(vP<.5&&abs(n.x)>.85)base=vec3(.46,.33,.2)*(.75+.25*sin(length(vL.yz-vec2(.42,0.))*75.));' : ''} if(vP>1.5&&vP<2.5)base=mix(vec3(.62, .6, .56), warn*.75, step(.5, fract((vL.x+vL.y)*1.9)));
                   if(vP>2.5)base=vec3(.012);
@@ -368,7 +368,7 @@ export class RunView {
                       ? ''
                       : `vec3 extra=vec3(0.);if(vP<.5){float top=smoothstep(.35,.7,n.y+.35*(soft(vL.xz*4.+vL.y*2.)-.5));   // what the place has left on it
            if(vK>2.5&&vK<3.5)base=mix(base,vec3(.78,.84,.95),top);else if(vK>3.5&&vK<5.5||vK>7.5)base=mix(base,vec3(.10,.15,.045)*(.6+.8*soft(vL.xz*9.)),top*.85);else if(vK<.5||vK>.5&&vK<1.5)base=mix(base,vK<.5?vec3(.5,.4,.28):vec3(.62,.33,.17),top*.6);
-           else if(vK>1.5&&vK<2.5)extra=vec3(1.7,.27,.02)*net(vL.xy*1.7+vL.z*vec2(.9,1.3))*${kind === 'full' ? '1.' : '.4'}*(.25+.6*beat+.3*uLevel.x);else if(vK>5.5&&vK<6.5)extra=base*cSun*net(vW.xz*.6+vW.y*.4+uTime*.12)*.9*max(n.y+.3,0.);else if(vK>6.5&&vK<7.5)extra=vec3(.5,.47,.6)*step(.93,hash(floor(vL.xy*11.+vL.z*7.)))*(.15+.5*uLevel.z*uBeat);}`
+           else if(vK>1.5&&vK<2.5)extra=vec3(1.7,.27,.02)*net(vL.xy*1.7+vL.z*vec2(.9,1.3))*${kind === 'full' ? '1.' : '.4'}*(.25+.6*beat+.3*uLevel.x);else if(vK>5.5&&vK<6.5)extra=base*cSun*net(vW.xz*.6+vW.y*.4+uTime*.12)*.9*max(n.y+.3,0.);else if(vK>6.5&&vK<7.5)extra=vec3(.5,.47,.6)*step(.93,hash(floor(vL.xy*11.+vL.z*7.)))*(.15+.5*uHigh);}`
                   } vec3 c=base*(haze(vec3(n.x, abs(n.y)+.2, n.z))*1.5+cLamp*.16*(.5+.5*n.y)+cSun*.45*max(dot(n, uSunDir), 0.)+orb(vW)*1.2+.035);
                   c+=haze(reflect(v, n))*pow(1.-abs(dot(v, n)), 4.)*.6;
                   if(vP>.5&&vP<1.5)c=warn*(haze(vec3(0., .3, -1.))*1.2+cSun*.35*max(n.y, .3)+.16+${kind === 'high' ? '.08' : '.05'}+.12*beat+.12*near)${town ? '*(.55+.75*step(.5,fract(uTime*1.6+step(0.,vL.x)*.5)))' : ''}; // warning lamps blink left and right
@@ -436,7 +436,7 @@ export class RunView {
             if(r>1.||vG>=1.||vD<3.2)discard;
             float z=sqrt(max(0., 1.-r*r));
             vec3 R=vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), Y=vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), n=normalize(R*vU.x/.42+Y*vU.y/.42+normalize(cameraPosition-vC)*z), v=normalize(vC-cameraPosition);
-            gl_FragColor=vec4(mist(vec3(1., .66, .24)*(haze(vec3(n.x, abs(n.y)+.1, n.z))*.9+cSun*.4*max(dot(n, uSunDir), 0.)+.30+.22*n.y+.1*uBeat*uLevel.x)+vec3(1., .9, .7)*pow(max(n.y*.8+z*.5, 0.), 14.)*.5, vC), 1.);
+            gl_FragColor=vec4(mist(vec3(1., .66, .24)*(haze(vec3(n.x, abs(n.y)+.1, n.z))*.9+cSun*.4*max(dot(n, uSunDir), 0.)+.30+.22*n.y+.1*uKick)+vec3(1., .9, .7)*pow(max(n.y*.8+z*.5, 0.), 14.)*.5, vC), 1.);
           }
         `,
         {},

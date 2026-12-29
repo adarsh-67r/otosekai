@@ -35,6 +35,67 @@ function fftMag(re: Float32Array, im: Float32Array, n: number) {
   }
 }
 
+// One thing you hear start, and how much of it is a kick, a snare, a high sound or a note, each 0 to 1.
+export type Hit = { t: number; f: number; force: number; kick: number; snare: number; high: number; tone: number; pitch: number };
+export const SOUNDS = ['kick', 'snare', 'high', 'tone'] as const;
+
+// A hit is a peak in the onsets. What it is shows a moment later: a kick leaves lows, a snare leaves noise everywhere,
+// a hi-hat only highs, and a note a few bands and not the rest.
+function findHits(
+  bands: Float32Array,
+  flat: Float32Array,
+  frames: number,
+  fps: number,
+  time: (f: number) => number,
+) {
+  const at: number[] = [],
+    gap = Math.max(3, Math.round(fps * 0.05));
+  for (let f = gap; f < frames - gap - 2; f++) {
+    if (flat[f] < 0.9) continue;
+    let top = true;
+    for (let d = 1; d <= gap && top; d++) top = flat[f] >= flat[f - d] && flat[f] > flat[f + d];
+    if (top) at.push(f);
+  }
+  const raw = at.map((f) => {
+    const rise = Array.from({ length: BANDS }, (_, b) => {
+      const v = (g: number) => bands[g * BANDS + b];
+      return Math.max(0, (v(f + 1) + v(f + 2) + v(f + 3)) / 3 - (v(f - 2) + v(f - 3)) / 2);
+    });
+    const mean = (a: number, b: number) => rise.slice(a, b).reduce((x, y) => x + y, 0) / (b - a),
+      noise = Math.min(mean(7, 13), mean(13, 18), mean(18, 23)),
+      middle = rise.slice(7, 18);
+    return {
+      kick: Math.max(0, mean(0, 5) - 0.5 * mean(6, 8)), // the body of a snare sits just above a kick
+      snare: noise,
+      high: Math.max(0, mean(19, 24) - 0.6 * mean(7, 16)),
+      tone: Math.max(0, Math.max(...middle) - 1.5 * noise),
+      pitch: middle.indexOf(Math.max(...middle)) / (middle.length - 1),
+    };
+  });
+  // Each sound is measured against the strong ones of its own kind in this song.
+  const full = Object.fromEntries(
+    SOUNDS.map((k) => {
+      const v = raw.map((r) => r[k]).sort((p, q) => p - q);
+      return [k, Math.max(0.35, v[Math.floor(v.length * 0.9)] || 0)];
+    }),
+  ) as Record<(typeof SOUNDS)[number], number>;
+  const strong = at.map((f) => flat[f]).sort((p, q) => p - q),
+    most = strong[Math.floor(strong.length * 0.9)] || 1;
+  return at.map((f, i): Hit => {
+    const of = (k: (typeof SOUNDS)[number]) => Math.min(1, raw[i][k] / full[k]);
+    return {
+      t: time(f),
+      f,
+      force: Math.min(1, flat[f] / most),
+      kick: of('kick'),
+      snare: of('snare'),
+      high: of('high'),
+      tone: of('tone'),
+      pitch: raw[i].pitch,
+    };
+  });
+}
+
 // mono: Float32Array of samples
 export function analyse(mono: Float32Array, sr: number) {
   const fps = sr / HOP,
@@ -167,35 +228,181 @@ export function analyse(mono: Float32Array, sr: number) {
     }
   }
 
-  // Beats: dynamic programming (Ellis 2007), best chain of onsets near one period apart.
-  const score = new Float32Array(frames),
-    prev = new Int32Array(frames).fill(-1);
-  for (let f = 0; f < frames; f++) {
-    let b = 0,
-      p = -1;
-    for (let g = Math.max(0, Math.round(f - 2 * period)); g <= f - period / 2; g++) {
-      const s = score[g] - 1000 * Math.log((f - g) / period) ** 2;
-      if (s > b) {
-        b = s;
-        p = g;
-      }
+  // The tempo along the song. It stays at the one found above unless a stretch clearly goes at another speed.
+  const pace = new Float32Array(frames).fill(period);
+  {
+    const look = Math.round(fps * 12),
+      hop = Math.round(fps * 3),
+      states = Array.from({ length: 33 }, (_, i) => 1.02 ** (i - 16)),
+      spots = Math.max(1, Math.ceil((frames - look) / hop) + 1);
+    const back: number[][] = [];
+    let total = states.map(() => 0);
+    for (let w = 0; w < spots; w++) {
+      const f0 = Math.max(0, Math.min(w * hop, frames - look)),
+        f1 = Math.min(frames, f0 + look);
+      const like = (lag: number) => {
+        let s = 0,
+          e = 1e-9;
+        const i = Math.floor(lag),
+          t = lag - i;
+        for (let f = f0; f + i + 1 < f1; f++) {
+          s += flat[f] * (flat[f + i] * (1 - t) + flat[f + i + 1] * t);
+          e += flat[f] ** 2;
+        }
+        return s / e;
+      };
+      const from: number[] = [];
+      total = states.map((k, j) => {
+        let top = -1e9,
+          at = 0;
+        total.forEach((t, i) => {
+          const v = t - Math.min(1.5, 0.12 * Math.abs(i - j));
+          if (v > top) {
+            top = v;
+            at = i;
+          }
+        });
+        from.push(at);
+        const lag = period * k;
+        return top + like(lag) + 0.5 * like(2 * lag) + 0.5 * like(4 * lag) + (j === 16 ? 0.05 : 0);
+      });
+      back.push(from);
     }
-    score[f] = flat[f] + b;
-    prev[f] = p;
+    let j = total.indexOf(Math.max(...total));
+    for (let w = spots - 1; w >= 0; w--) {
+      if (Math.abs(j - 16) > 2) {
+        const mid = w * hop + look / 2;
+        for (
+          let f = Math.max(0, w ? Math.round(mid - hop / 2) : 0);
+          f < (w === spots - 1 ? frames : Math.min(frames, mid + hop / 2));
+          f++
+        )
+          pace[f] = period * states[j];
+      }
+      j = back[w][j];
+    }
   }
-  let end = frames - 1;
-  for (let f = Math.max(0, Math.floor(frames - period)); f < frames; f++) if (score[f] > score[end]) end = f;
-  const beatF: number[] = [];
-  for (let f = end; f >= 0; f = prev[f]) beatF.unshift(f);
+
+  // Beats: dynamic programming (Ellis 2007), best chain of onsets near one period apart.
+  const follow = () => {
+    const score = new Float32Array(frames),
+      prev = new Int32Array(frames).fill(-1);
+    for (let f = 0; f < frames; f++) {
+      let b = 0,
+        p = -1;
+      const P = pace[f];
+      for (let g = Math.max(0, Math.round(f - 2 * P)); g <= f - P / 2; g++) {
+        const s = score[g] - 1000 * Math.log((f - g) / P) ** 2;
+        if (s > b) {
+          b = s;
+          p = g;
+        }
+      }
+      score[f] = flat[f] + b;
+      prev[f] = p;
+    }
+    let end = frames - 1;
+    for (let f = Math.max(0, Math.floor(frames - pace[frames - 1])); f < frames; f++)
+      if (score[f] > score[end]) end = f;
+    const list: number[] = [];
+    for (let f = end; f >= 0; f = prev[f]) list.push(f);
+    return list.reverse();
+  };
+  const hits = findHits(bands, flat, frames, fps, (f) => (f * HOP + WIN / 2) / sr);
+  let beatF = follow();
+  // A drum on every beat and another halfway between all of them: the song really goes twice as fast.
+  const drum = new Float32Array(frames);
+  for (const h of hits) for (let d = -3; d <= 3; d++) drum[h.f + d] = Math.max(drum[h.f + d], h.kick, h.snare);
+  const share = (at: number) => {
+    let n = 0;
+    for (let i = 0; i + 1 < beatF.length; i++)
+      if (drum[Math.round(beatF[i] + at * (beatF[i + 1] - beatF[i]))] > 0.35) n++;
+    return n / Math.max(1, beatF.length - 1);
+  };
+  if ((60 * fps) / period < 98 && share(0) > 0.7 && share(0.5) > 0.7 && share(0.25) + share(0.75) < 0.5) {
+    period /= 2;
+    for (let f = 0; f < frames; f++) pace[f] /= 2;
+    beatF = follow();
+  }
   // + WIN/2: a frame describes the sound at its middle
   const beats = beatF.map((f) => (f * HOP + WIN / 2) / sr);
 
-  // Bar start: which of every 4 beats has the most bass attack. Assumes 4/4.
-  const phase = [0, 0, 0, 0];
-  beatF.forEach((f, i) => {
-    for (let d = -2; d <= 2; d++) phase[i % 4] += low[f + d] || 0;
+  // Where each beat stands in its bar, 0 first. New bars have a kick and a new chord; a bar can be cut short.
+  const turn = beatF.map((f, i) => {
+    if (!i || i + 1 >= beatF.length) return 0;
+    const sums = [Array<number>(12).fill(0), Array<number>(12).fill(0)];
+    for (let g = beatF[i - 1]; g < beatF[i + 1]; g++)
+      for (let c = 0; c < 12; c++) sums[g < f ? 0 : 1][c] += chroma[g * 12 + c];
+    const [x, y] = sums.map((v) => Math.hypot(...v) || 1);
+    return 1 - sums[0].reduce((s, v, c) => s + (v / x) * (sums[1][c] / y), 0);
   });
-  const downbeat = phase.indexOf(Math.max(...phase));
+  const attack = beatF.map((f) => {
+    let s = 0;
+    for (let d = -2; d <= 2; d++) s += low[f + d] || 0;
+    return s;
+  });
+  const even = (v: number[]) => {
+    const m = v.reduce((x, y) => x + y, 0) / v.length,
+      sd = Math.sqrt(v.reduce((x, y) => x + (y - m) ** 2, 0) / v.length) || 1;
+    return v.map((x) => Math.max(-2, Math.min(2, (x - m) / sd)));
+  };
+  const [bass, chord] = [even(attack), even(turn)],
+    first = bass.map((x, i) => x + 0.7 * chord[i]);
+  const fit = (m: number) =>
+    Math.max(
+      ...Array.from({ length: m }, (_, p) => {
+        let s = 0,
+          n = 0;
+        for (let i = p; i < first.length; i += m) {
+          s += first[i];
+          n++;
+        }
+        return s / Math.sqrt(n || 1);
+      }),
+    );
+  const meter = fit(3) > 1.25 * fit(4) + 2 ? 3 : 4;
+  const pos: number[] = [];
+  {
+    const CUT = 12,
+      back: number[][] = [];
+    let total = Array<number>(meter).fill(0);
+    for (const x of first) {
+      const top = total.indexOf(Math.max(...total)),
+        from: number[] = [];
+      total = total.map((_, p) => {
+        const was = (p + meter - 1) % meter,
+          jump = total[top] - CUT > total[was];
+        from.push(jump ? top : was);
+        return (jump ? total[top] - CUT : total[was]) + (p ? 0 : x);
+      });
+      back.push(from);
+    }
+    let p = total.indexOf(Math.max(...total));
+    for (let i = first.length - 1; i >= 0; i--) {
+      pos[i] = p;
+      p = back[i][p];
+    }
+  }
+  const downbeat = Math.max(0, pos.indexOf(0));
+
+  // Whether each beat divides into three or four, from where the hits around it fall.
+  const thirds = beatF.map(() => 0);
+  {
+    let i = 0;
+    for (const h of hits) {
+      while (i + 1 < beatF.length && beatF[i + 1] <= h.f) i++;
+      if (i + 1 >= beatF.length || h.f < beatF[i]) continue;
+      const u = (h.f - beatF[i]) / (beatF[i + 1] - beatF[i]),
+        near = (list: number[]) => Math.min(...list.map((q) => Math.abs(u - q)));
+      if (near([0, 1]) < 0.12) continue;
+      thirds[i] += h.force * (near([1 / 3, 2 / 3]) < near([0.25, 0.5, 0.75]) ? 1 : -1);
+    }
+  }
+  const split = thirds.map((_, i) => {
+    let s = 0;
+    for (let j = Math.max(0, i - 8); j < Math.min(thirds.length, i + 9); j++) s += thirds[j];
+    return s > 0 ? 3 : 4;
+  });
 
   const mean = (a: Float32Array) => a.reduce((x, y) => x + y, 0) / a.length;
   const sorted = Float32Array.from(rms).sort(),
@@ -221,6 +428,10 @@ export function analyse(mono: Float32Array, sr: number) {
     beats,
     beatF,
     downbeat,
+    meter,
+    pos,
+    split,
+    hits,
     bpm: (60 * fps) / period,
     period: period / fps,
     duration: mono.length / sr,
@@ -240,9 +451,9 @@ export const energy = (f: Facts) =>
   (f.attack / 3.1) * 0.5 + (f.brightness / 2400) * 0.3 + (f.rms / 0.33) * 0.2;
 
 // The big moments: the bars where loudness and bass jump the most, compared with just before. The biggest comes first.
-// Known limit: always finds at least one, even in a song that never really has one
+// A song that stays the same all the way has none.
 export function findMoments(a: Song) {
-  const { beatF, downbeat, bands, loud } = a,
+  const { beatF, pos, bands, loud } = a,
     n = beatF.length - 1;
   const bass = beatF.slice(0, n).map((f, i) => {
     let s = 0;
@@ -259,15 +470,15 @@ export function findMoments(a: Song) {
     return s / (to - from);
   };
   const found: { i: number; score: number; jump: number }[] = [];
-  for (let i = downbeat; i + 16 <= n; i += 4) {
-    if (i < 16 || i < n * 0.12 || i > n * 0.85) continue;
+  for (let i = 0; i + 16 <= n; i++) {
+    if (pos[i] || i < 16 || i < n * 0.12 || i > n * 0.85) continue;
     const after = mean(i, i + 16),
       jump = after - mean(i - 8, i);
     found.push({ i, score: jump + 0.4 * after, jump });
   }
   found.sort((p, q) => q.score - p.score);
   const most = found[0];
-  if (!most) return [a.beats[downbeat + 4 * Math.floor(n / 8)]];
+  if (!most || most.jump < 0.05) return [];
   const kept = [most];
   for (const f of found)
     if (
@@ -278,4 +489,21 @@ export function findMoments(a: Song) {
     )
       kept.push(f);
   return kept.map((k) => a.beats[k.i]);
+}
+
+// What the ground moves to: every kick that is heard, and the beat itself where there are no kicks for a while.
+export type Pulse = { t: number; force: number };
+export function pulses(a: Song): Pulse[] {
+  const kicks = a.hits.filter((h) => h.kick > 0.4).map((h) => ({ t: h.t, force: h.kick * (0.5 + 0.5 * h.force) })),
+    bare = a.beats
+      .filter((t) => !kicks.some((k) => Math.abs(k.t - t) < 2.5 * a.period))
+      .map((t) => ({ t, force: 0.6 })),
+    list: Pulse[] = [];
+  for (const p of [...kicks, ...bare].sort((p, q) => p.t - q.t)) {
+    const last = list[list.length - 1];
+    if (last && p.t - last.t < 0.22) {
+      if (p.force > last.force * 1.3) list[list.length - 1] = p; // too close to tell apart: keep the stronger one
+    } else list.push(p);
+  }
+  return list;
 }

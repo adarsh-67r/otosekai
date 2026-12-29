@@ -1,5 +1,5 @@
-// The running game's rules. A song becomes three lanes of notes and obstacles, all on the beat, with one safe line through them.
-import { BANDS, type Song } from './analysis';
+// The running game's rules. A song becomes three lanes: a note for what you hear, an obstacle on its strong beats, and one safe line through them.
+import { BANDS, type Hit, type Song } from './analysis';
 import { along, random, when } from './kit';
 
 export type Block = { t: number; lane: number; kind: 'low' | 'high' | 'full' }; // jump it, slide under it, or change lane
@@ -10,6 +10,8 @@ export const FLY = 3.3; // how high the jetpack takes you: over everything, unde
 
 export type Level = 'easy' | 'normal' | 'hard';
 const REACT = { easy: 1.6, normal: 0.85, hard: 0.6 }; // never less than this many seconds between obstacles
+const DENSE = { easy: 0.3, normal: 0.17, hard: 0.11 }, // and between notes
+  FAINT = { easy: 0.5, normal: 0.25, hard: 0.12 }; // softer hits than this get no note
 
 export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): Track {
   const n = a.beats.length - 1,
@@ -46,23 +48,72 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
     return sum / all;
   });
 
-  // Louder parts put obstacles closer together, and so does getting further into the song.
-  const actions = new Map<number, Block['kind'] | 'dodge'>();
+  // What is heard on each beat, and everywhere between them.
+  const on: (Hit | undefined)[] = Array(n).fill(undefined),
+    between: { t: number; i: number; u: number; force: number }[] = [];
+  {
+    let i = 0;
+    for (const h of a.hits) {
+      while (i + 1 < n && a.beats[i + 1] <= h.t) i++;
+      const long = a.beats[i + 1] - a.beats[i],
+        u = (h.t - a.beats[i]) / long;
+      if (u < 0 || u > 1) continue;
+      const slack = Math.min(0.16, 0.055 / long);
+      if (u < slack || u > 1 - slack) {
+        const k = u < 0.5 ? i : i + 1;
+        if (k < n && (on[k]?.force ?? 0) < h.force) on[k] = h;
+        continue;
+      }
+      const step = Math.round(u * a.split[i]) / a.split[i];
+      if (step > 0 && step < 1 && Math.abs(u - step) < slack) between.push({ t: h.t, i, u, force: h.force });
+    }
+  }
+
+  // Louder parts put obstacles closer together, and so does getting further into the song. Of the beats an obstacle
+  // could stand on, the one with the strongest sound gets it, and the sound says which: a kick is jumped, a snare is
+  // slid under, and a note makes you change lanes. Where nothing stands out, chance decides.
+  const actions = new Map<number, Block['kind'] | 'dodge'>(),
+    lately = { low: 0, high: 0, dodge: 0 };
+  const ask = (i: number) => {
+    const h = on[i],
+      want = {
+        low: (h?.kick ?? 0) * 1.05,
+        high: h?.snare ?? 0,
+        dodge: Math.max(h?.tone ?? 0, 0.6 * (h?.high ?? 0)) * 0.9,
+      };
+    // the same move again and again is dull, so each time makes the next one less likely
+    const [kind, w] = (Object.entries(want) as [keyof typeof want, number][])
+      .map(([k, v]) => [k, v - 0.3 * lately[k]] as const)
+      .sort((p, q) => q[1] - p[1])[0];
+    return { kind, w, sure: want[kind] > 0.3 && (h?.force ?? 0) > 0.2 };
+  };
   let next = Math.max(8, a.downbeat);
-  for (let i = next; i < n - 3; i++) {
-    const L = over(loud, i, 2) + 0.3 * (i / n - 0.4) + (level === 'hard' ? 0.2 : 0);
+  while (next < n - 3) {
+    const L = over(loud, next, 2) + 0.3 * (next / n - 0.4) + (level === 'hard' ? 0.2 : 0);
     let step = L < 0.35 ? 8 : L < 0.65 ? 4 : 2;
     while (step * a.period < REACT[level]) step *= 2;
-    const drops = moments.map((m) => a.beats[i] - m); // the last breath before a drop is empty
-    if (
-      i < next ||
-      (i - a.downbeat) % Math.min(step, 4) ||
-      drops.some((d) => d > -3.5 * a.period && d < 1.5 * a.period)
-    )
+    let at = -1,
+      top = -9;
+    for (let i = next; i < Math.min(n - 3, next + Math.max(1, step / 2)); i++) {
+      if (moments.some((m) => a.beats[i] - m > -3.5 * a.period && a.beats[i] - m < 1.5 * a.period)) continue; // the last breath before a drop is empty
+      const v = ask(i).w + (a.pos[i] === 0 ? 0.12 : a.pos[i] % 2 ? 0 : 0.06);
+      if (v > top + 1e-6) {
+        top = v;
+        at = i;
+      }
+    }
+    if (at < 0) {
+      next += 1;
       continue;
-    const r = rnd();
-    actions.set(i, r < 0.34 ? 'low' : r < 0.56 ? 'high' : 'dodge');
-    next = i + step;
+    }
+    const r = rnd(),
+      heard = ask(at),
+      kind = heard.sure ? heard.kind : r < 0.34 ? 'low' : r < 0.56 ? 'high' : 'dodge';
+    actions.set(at, kind);
+    for (const k of ['low', 'high', 'dodge'] as const) lately[k] = lately[k] * 0.72 + (k === kind ? 1 : 0);
+    let after = at + Math.ceil(step * 0.75);
+    while (after < n && a.beats[after] - a.beats[at] < REACT[level]) after++;
+    next = after;
   }
   // The safe line leans left for low notes and right for high ones. It never moves onto an obstacle's own beat.
   let lane = 0,
@@ -103,17 +154,32 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
       });
     }
   }
+  // Notes: one for each thing you hear, along the safe line. Near a jump they rise and fall with you, and they stay low for a slide.
+  const height = (t: number, i: number) => {
+    for (const k of [i, i + 1]) {
+      const kind = actions.get(k),
+        off = Math.abs(t - a.beats[k]);
+      if (kind === 'low' && off < 0.3) return 0.95 + 1.35 * (1 - (off / 0.3) ** 2);
+      if (kind === 'high' && off < 0.2) return 0.55;
+    }
+    return 0.95;
+  };
+  const heard: { t: number; i: number; u: number; force: number }[] = [];
   for (let i = 2; i < n - 1; i++) {
-    const y = (kind?: string) => (kind === 'low' ? 2.3 : kind === 'high' ? 0.55 : 0.95);
-    notes.push({ t: a.beats[i], x: path[i], y: y(actions.get(i)) });
-    if (loud[i] < 0.3) continue;
-    const by = [actions.get(i), actions.get(i + 1)]; // halfway to or from a jump the notes are on their way up or down
-    notes.push({
-      t: (a.beats[i] + a.beats[i + 1]) / 2,
-      x: (path[i] + path[i + 1]) / 2,
-      y: by.includes('low') && a.period < 0.75 ? 1.55 : 0.95,
-    });
+    // where little is playing, the beat itself still leads the way
+    const bare = [-2, -1, 0, 1, 2].filter((k) => on[i + k]).length < 2;
+    if (actions.has(i) || bare) heard.push({ t: a.beats[i], i, u: 0, force: 1 });
+    else if (on[i]) heard.push({ t: a.beats[i], i, u: 0, force: on[i]!.force + 0.25 });
   }
+  heard.push(...between.filter((h) => h.i >= 2 && h.i < n - 2));
+  const kept: typeof heard = [];
+  for (const h of heard.filter((x) => x.force >= FAINT[level]).sort((p, q) => q.force - p.force || p.t - q.t)) {
+    // the strongest first, so a soft hit never pushes out a loud one
+    if (kept.every((k) => Math.abs(k.t - h.t) >= DENSE[level])) kept.push(h);
+  }
+  kept.sort((p, q) => p.t - q.t);
+  const spot = (h: (typeof kept)[number]) => path[h.i] + h.u * ((path[h.i + 1] ?? path[h.i]) - path[h.i]);
+  for (const h of kept) notes.push({ t: h.t, x: spot(h), y: height(h.t, h.i) });
   // Equipment. A jetpack waits on every big drop. In between, loud parts have shields and calmer ones magnets, one lane away from the safe line.
   const gear: Gear[] = [],
     after = (i: number, seconds: number) =>
@@ -141,18 +207,13 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
   gear.sort((p, q) => p.t - q.t);
   // What it adds: a line of notes in the air for the jetpack, and notes in the other lanes for the magnet.
   gear.forEach((g, k) => {
-    for (
-      let i = a.beats.indexOf(g.t) + 1;
-      g.kind !== 'shield' && i < n && a.beats[i] < g.until - (g.kind === 'jetpack' ? 0.7 : 0);
-      i++
-    )
-      for (const half of [0, 0.5]) {
-        const t = a.beats[i] + half * (a.beats[i + 1] - a.beats[i]),
-          x = path[i] + half * ((path[i + 1] ?? path[i]) - path[i]);
-        if (g.kind === 'jetpack') notes.push({ t, x, y: FLY + 0.95, of: k });
-        else if (!half)
-          for (const l of [-1, 0, 1]) if (l !== path[i]) notes.push({ t, x: l, y: 0.95, of: k });
-      }
+    if (g.kind === 'shield') return;
+    for (const h of kept) {
+      if (h.t <= g.t + 0.05 || h.t >= g.until - (g.kind === 'jetpack' ? 0.7 : 0)) continue;
+      if (g.kind === 'jetpack') notes.push({ t: h.t, x: spot(h), y: FLY + 0.95, of: k });
+      else if (!h.u)
+        for (const l of [-1, 0, 1]) if (l !== path[h.i]) notes.push({ t: h.t, x: l, y: 0.95, of: k });
+    }
   });
   return {
     blocks: blocks.sort((p, q) => p.t - q.t),

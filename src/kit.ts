@@ -20,6 +20,11 @@ export const U = {
   uPlay: { value: 0 },
   uBeat: { value: 0 },
   uLevel: { value: new THREE.Vector4() },
+  uKick: { value: 0 },
+  uSnare: { value: 0 },
+  uHigh: { value: 0 },
+  uTone: { value: 0 },
+  uPitch: { value: 0.5 },
   uSunDir: { value: new THREE.Vector3(0, 0.12, -1).normalize() },
   uFog: { value: 0.01 },
   uPx: { value: 1 },
@@ -33,6 +38,7 @@ export const U = {
 };
 export const COMMON = `
   uniform float uTime, uPlay, uBeat, uFog, uPx, uTotal, uMoment, uFront, uOpen, uTense, uWoke, uPace;
+  uniform float uKick, uSnare, uHigh, uTone, uPitch; // each jumps up when that sound is heard, and fades; the pitch is that of the last note
   uniform vec4 uLevel;
   uniform vec3 uSunDir;
   float hash(vec2 p){
@@ -48,6 +54,10 @@ export const COMMON = `
   // Whether the first big moment's wave has passed this spot.
   float reveal(float s){
     return max(uWoke, smoothstep(0., 40., uFront-abs(s-uMoment)));
+  }
+  // Things with a number of their own, h: some move with the kick, the others each answer to one pitch, like the keys of a piano.
+  float answer(float h){
+    return h<.3?uKick:uTone*smoothstep(.2, .05, abs((h-.3)/.7-uPitch));
   }
   float crest(float s){
     return step(1., uFront)*exp(-abs(uFront-abs(s-uMoment))*.06)*.7;

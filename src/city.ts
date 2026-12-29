@@ -209,7 +209,7 @@ const BLOCK_F = `
     c+=haze(vec3(0., .2, -1.))*.35*pow(1.-abs(dot(normalize(vV), vN)), 4.);
     if(vN.y>.5)c=bounce*.05;
     else if(vI.x<.5&&face&&vI.w<.5&&vW.y<4.6)c=vW.y>4.35?bounce*.12:shop(along+vI.y*40., vW.y, vV, sign(vN.x));
-    else if(vI.y>.66)c+=cLamp*smoothstep(.45, .2, abs(vDown-.6))*(.10+.18*uBeat*uLevel.x); // lit crowns keep the beat
+    else if(vI.y>.66)c+=cLamp*smoothstep(.45, .2, abs(vDown-.6))*(.10+.18*uKick); // lit crowns keep the beat
     c+=cMid*crest(vS)*.5;
     gl_FragColor=vec4(mist(c, vW), 1.);
   }
@@ -261,7 +261,7 @@ const ROAD_F = `
     float worn=.55+.45*soft(vW.xz*3.), paint=max(step(abs(abs(d)-6.7), .07), step(abs(d), .06)*step(.55, fract(s*.09)))*worn;
     vec3 c=mix(a*.55, vec3(.42), paint*.7)*light*mix(1., .35, pud)*shade(vW)+m*f*mix(.55, 1.05, pud);
     float ring=abs(length(vW.xz-uOrb.xz)-(1.-uBeat)*26.);
-    c+=cMid*.05*smoothstep(.7, 0., ring)*uBeat*uLevel.x; // each beat runs out across the water
+    c+=cMid*.05*smoothstep(.7, 0., ring)*uKick; // each beat runs out across the water
     c+=cMid*crest(s)*.35;
     gl_FragColor=vec4(mist(c, vW), 1.);
   }
@@ -430,7 +430,7 @@ export function buildCity(
         varying float vF;
         void main(){
           vec3 t=texture2D(signs, vU).rgb;
-          float beat=vI.z>.72?.7+.35*uBeat*uLevel.x:.85+.15*uLevel.y;
+          float beat=vI.z>.72?.7+.35*uKick:.85+.15*uLevel.y;
           float on=mix(.4, 1., reveal(-vW.z));
           vec3 neon=mix(vK*.10+.006, vec3(.62, .56, .46), smoothstep(.45, .85, t.r))*beat*.8+vK*t.g*.12, panel=mix(mix(vK, vec3(1., .9, .74), .6)*.5*beat, vec3(.02), t.r);
           vec3 c=vF<.5?vK*.04:(vI.z<.32?panel:neon)*on;
@@ -471,7 +471,7 @@ export function buildCity(
               vec2 f=fract(g)-.5;
               float k=hash(floor(g)+vS*40.);
               vec3 can=.35+.65*cos(6.283*(k+vec3(0., .33, .67)));
-              c=vec3(.75, .9, 1.)*(.75+.25*uBeat*uLevel.x);
+              c=vec3(.75, .9, 1.)*(.75+.25*uKick);
               c=mix(c, max(can, 0.)*.8, step(abs(f.x), .27)*step(abs(f.y+.06), .34));
               c=mix(c, vec3(.12), step(.42, abs(f.y)));
             }
@@ -486,7 +486,7 @@ export function buildCity(
   );
 
   // Street lamps stand on the first beat of each bar and flare as the song passes under them.
-  const bars = song.beats.filter((_, i) => (i - song.downbeat) % 4 === 0).map(along),
+  const bars = song.beats.filter((_, i) => song.pos[i] === 0).map(along),
     bar = along(song.period * 4),
     skip = Math.max(1, Math.round(15 / bar));
   const posts = bars.filter((_, i) => i % skip === 0),
@@ -613,7 +613,7 @@ export function buildCity(
         void main(){
           vW=position;
           vW.x+=.10*sin(uTime*1.7+position.z*.35);
-          vW.y+=.07*sin(uTime*2.3+position.z*.5)+.06*uBeat*uLevel.x*sin(position.z*1.1);
+          vW.y+=.07*sin(uTime*2.3+position.z*.5)+.06*uKick*sin(position.z*1.1);
           gl_Position=projectionMatrix*viewMatrix*vec4(vW, 1.);
         }
       `,
@@ -754,7 +754,7 @@ export function buildCity(
     ),
     song.beats.flatMap((t, i) => {
       if (along(t) < from || along(t) > end) return [];
-      const big = (i - song.downbeat) % 4 === 0 ? 1.5 : 0.9;
+      const big = song.pos[i] === 0 ? 1.5 : 0.9;
       return [-2.6, 2.6].map((d) =>
         box.compose(v.set(centre(along(t)) + d, 0.02, -along(t)), q.identity(), sc.set(big, 1, big)).clone(),
       );
@@ -801,7 +801,7 @@ export function buildCity(
           vec3 room=haze(r)*1.5+cLamp*(smoothstep(.75, .98, r.y)*1.2+.12*step(.35, soft(vec2(r.z*5.+vW.z*.3, r.y*9.)))*smoothstep(.0, .15, r.y))+cGlint*.12*smoothstep(.55, .8, soft(r.zy*6.+vW.z*.2));
           vec3 body=vA<.5?vC:vA<1.5?vec3(.004):vec3(.008);
           vec3 c=body*(cLamp*.22*max(n.y, .15)+haze(n)+orb(vW))+room*f*(vA<1.5?1.:.15);
-          if(vA>2.5)c=vA<3.5?vec3(.25, .27, .3):vec3(.6, .015, .01)*(.5+uBeat*uLevel.x);
+          if(vA>2.5)c=vA<3.5?vec3(.25, .27, .3):vec3(.6, .015, .01)*(.5+uKick);
           gl_FragColor=vec4(mist(c, vW), 1.);
         }
       `,

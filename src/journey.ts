@@ -85,10 +85,13 @@ export function measure(a: Song, from: number, to: number): Reading & { raw: num
 export function journey(a: Song, only?: Kind): Part[] {
   // One line of numbers for each bar: its sound and its notes, compared with the rest of the song.
   const bars: number[] = [];
-  for (let i = a.downbeat; i + 4 < a.beats.length; i += 4) bars.push(i);
-  const lines = bars.map((i) => {
+  a.pos.forEach((p, i) => {
+    if (p === 0) bars.push(i);
+  });
+  const ends = [...bars.slice(1), a.beats.length - 1];
+  const lines = bars.map((i, k) => {
     const f0 = a.beatF[i],
-      f1 = a.beatF[i + 4],
+      f1 = Math.max(f0 + 1, a.beatF[ends[k]]),
       v = Array<number>(BANDS + 12).fill(0);
     for (let f = f0; f < f1; f++) {
       for (let b = 0; b < BANDS; b++) v[b] += a.bands[f * BANDS + b];
@@ -109,7 +112,7 @@ export function journey(a: Song, only?: Kind): Part[] {
   );
 
   // Cut where the music changes most, never leaving a part too short to enjoy.
-  const bar = a.period * 4,
+  const bar = a.period * a.meter,
     least = Math.max(4, Math.round(13 / bar)),
     most = Math.max(least * 2, Math.round(42 / bar)),
     cuts = [0, N],

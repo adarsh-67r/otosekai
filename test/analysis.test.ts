@@ -4,7 +4,11 @@ import { printOf } from '../src/prints';
 import { makeTrack, Run } from '../src/run';
 import { journey, KINDS } from '../src/journey';
 import { along, setPace, when } from '../src/kit';
-import { clicks } from './clicks';
+import { band, beatsOf, clicks, groove } from './clicks';
+
+const close = (t: number, list: number[], by = 0.05) => list.some((q) => Math.abs(q - t) < by),
+  share = (list: number[], ref: number[], by?: number) =>
+    list.filter((t) => close(t, ref, by)).length / list.length;
 
 test.each([84, 120, 143])('%i bpm: tempo and beats', (bpm) => {
   const x = clicks(bpm, 40),
@@ -177,4 +181,85 @@ test('jumps are the same height and length on slow and fast computers', () => {
   expect(Math.abs(slow.t - fast.t)).toBeLessThan(0.045);
   expect(fast.top).toBeGreaterThan(1.7);
   expect(fast.t).toBeLessThan(0.7);
+});
+
+test('a kick, a snare and a note are told apart', () => {
+  const beats = beatsOf(() => 110, 40),
+    notes = beats.map((t, i) => ({
+      t: t + (60 / 110) * 0.75,
+      k: 'note' as const,
+      hz: [330, 392, 440, 523][i % 4],
+    })),
+    a = analyse(band([...groove(beats), ...notes], 40), 44100);
+  const at = (list: number[], k: 'kick' | 'snare' | 'tone') => {
+    const found = list
+      .filter((t) => t > 3)
+      .map((t) => a.hits.find((h) => Math.abs(h.t - t) < 0.04)?.[k] ?? 0);
+    return found.reduce((x, y) => x + y, 0) / found.length;
+  };
+  const kicks = beats.filter((_, i) => i % 4 === 0),
+    snares = beats.filter((_, i) => i % 2),
+    tones = notes.map((n) => n.t);
+  expect(at(kicks, 'kick')).toBeGreaterThan(0.7);
+  expect(at(kicks, 'kick')).toBeGreaterThan(at(kicks, 'snare') + 0.3);
+  expect(at(snares, 'snare')).toBeGreaterThan(0.7);
+  expect(at(snares, 'kick')).toBeLessThan(0.3);
+  expect(at(tones, 'tone')).toBeGreaterThan(0.7);
+  expect(at(tones, 'snare')).toBeLessThan(0.2);
+});
+
+test('fast songs, waltzes and songs that change speed are followed', () => {
+  const fast = beatsOf(() => 174, 50);
+  expect(share(fast.slice(8), analyse(band(groove(fast), 50), 44100).beats)).toBeGreaterThan(0.95);
+  const waltz = beatsOf(() => 140, 50),
+    a = analyse(band(groove(waltz, 3), 50), 44100),
+    starts = a.beats.filter((t, i) => a.pos[i] === 0 && t > 5);
+  expect(a.meter).toBe(3);
+  expect(
+    share(
+      starts,
+      waltz.filter((_, i) => i % 3 === 0),
+    ),
+  ).toBeGreaterThan(0.9);
+  const two = beatsOf((t) => (t < 40 ? 95 : 130), 80);
+  expect(share(two.slice(8), analyse(band(groove(two), 80), 44100).beats)).toBeGreaterThan(0.95);
+});
+
+test.each([
+  ['thirds', [0, 1 / 3, 2 / 3], 3],
+  ['quarters', [0, 0.25, 0.5, 0.75], 4],
+] as const)('beats that divide into %s: notes are where the sound is', (_, hats, split) => {
+  const beats = beatsOf(() => 104, 60),
+    sounds = groove(beats, 4, [...hats]).map((s) => (s.k === 'hat' ? { ...s, v: 2.5 } : s)),
+    a = analyse(band(sounds, 60), 44100),
+    real = sounds.map((s) => s.t);
+  expect(a.split.filter((x) => x === split).length / a.split.length).toBeGreaterThan(0.9);
+  const count = (level: 'easy' | 'normal' | 'hard') => {
+    const { notes } = makeTrack(a, [], level),
+      times = [...new Set(notes.filter((n) => n.of === undefined).map((n) => n.t))];
+    expect(share(times, real, 0.03)).toBeGreaterThan(0.97);
+    return times.length;
+  };
+  const [easy, normal, hard] = [count('easy'), count('normal'), count('hard')];
+  expect(easy).toBeLessThan(normal);
+  expect(normal).toBeLessThanOrEqual(hard);
+});
+
+test('kicks are jumped and snares are slid under', () => {
+  const beats = beatsOf(() => 100, 60),
+    sounds = groove(beats),
+    { blocks } = makeTrack(analyse(band(sounds, 60), 44100), []),
+    of = (k: string) => sounds.filter((s) => s.k === k).map((s) => s.t);
+  const low = blocks.filter((b) => b.kind === 'low').map((b) => b.t),
+    high = blocks.filter((b) => b.kind === 'high').map((b) => b.t);
+  expect(low.length).toBeGreaterThan(3);
+  expect(high.length).toBeGreaterThan(3);
+  expect(share(low, of('kick'))).toBeGreaterThan(0.8);
+  expect(share(high, of('snare'))).toBeGreaterThan(0.8);
+});
+
+test('a song that never changes has no big moment, and can still be played', () => {
+  const a = analyse(band(groove(beatsOf(() => 120, 60)), 60), 44100);
+  expect(findMoments(a)).toEqual([]);
+  expect(makeTrack(a, []).blocks.length).toBeGreaterThan(5);
 });

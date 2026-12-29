@@ -1,4 +1,4 @@
-import { BANDS, findMoments, type Song } from './analysis';
+import { BANDS, findMoments, pulses, type Pulse, type Song } from './analysis';
 import { tonesOf, type Tones } from './field';
 import { journey, KINDS, PLACES, words, type Kind, type Part } from './journey';
 import { setPace } from './kit';
@@ -43,6 +43,25 @@ function levels(s: Song, t: number) {
   return [avg(0, 6), avg(8, 16), avg(17, 24)];
 }
 
+// How strongly each kind of sound still rings: full when it is heard, then fading at its own speed.
+let beating: Pulse[] = [];
+const FADE = { snare: 7, high: 13, tone: 4.5 };
+function ringing(s: Song, t: number) {
+  const now = { snare: 0, high: 0, tone: 0, pitch: 0.5 };
+  let top = 0;
+  for (let i = s.hits.findLastIndex((h) => h.t <= t); i >= 0 && t - s.hits[i].t < 1; i--) {
+    const h = s.hits[i],
+      ago = t - h.t;
+    for (const k of ['snare', 'high', 'tone'] as const)
+      now[k] = Math.max(now[k], (h[k] > 0.3 ? h[k] : 0) * (0.4 + 0.6 * h.force) * Math.exp(-ago * FADE[k]));
+    if (h.tone > 0.3 && !top) {
+      top = 1;
+      now.pitch = h.pitch;
+    }
+  }
+  return now;
+}
+
 const GEAR = { jetpack: 'Jetpack', magnet: 'Magnet', shield: 'Shield' };
 let worn = '';
 const time = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
@@ -63,13 +82,16 @@ function frame(ms: number) {
       0,
       song.beats.findLastIndex((b) => b <= clock),
     ),
-    into = Math.max(0, clock - song.beats[at]);
+    into = Math.max(0, clock - song.beats[at]),
+    beat = beating.findLast((p) => p.t <= clock);
   world.frame(
     ms / 1000,
     dt,
     {
       heard: clock,
-      sinceBeat: into,
+      sinceBeat: beat ? clock - beat.t : 1,
+      force: beat?.force ?? 0,
+      ringing: ringing(song, clock),
       period: song.period,
       bars: (at - song.downbeat + Math.min(1, into / song.period)) / 4,
       levels: levels(song, clock),
@@ -136,7 +158,15 @@ function build(s: Song) {
   world.frame(
     performance.now() / 1000,
     0,
-    { heard: 0, sinceBeat: 1, bars: 0, period: s.period, levels: [0, 0, 0] },
+    {
+      heard: 0,
+      sinceBeat: 1,
+      force: 0,
+      ringing: { snare: 0, high: 0, tone: 0, pitch: 0.5 },
+      bars: 0,
+      period: s.period,
+      levels: [0, 0, 0],
+    },
     new Run(track),
   ); // so the first steps don't stutter
   return track;
@@ -378,8 +408,9 @@ function take({ found, buffer, file }: Got) {
   });
   name = title(file);
   moments = findMoments(found);
+  beating = pulses(found);
   parts = plan(found);
-  const print = printOf(found, moments[0]);
+  const print = printOf(found, moments[0] ?? found.duration * 0.45);
   tones = tonesOf(print);
   page.yours(print);
   song = found;

@@ -200,11 +200,11 @@ const SKY = `
     float k=soft(vec2(az*7.+uTurn, uTime*.06)), lvl=mix(mix(uLevel.x, uLevel.y, smoothstep(.3, .5, k)), uLevel.z, smoothstep(.55, .75, k));
     float shaft=smoothstep(.25, .8, soft(vec2(az*19.+uTurn*3., uTime*.12)));
     vec3 tint=mix(cMid, cGlint, k)*.75+cHaze*.25;
-    c+=tint*shaft*lvl*lvl*(.34+.4*uBeat)*exp(-max(d.y, 0.)/(.04+.34*lvl*shaft));
+    c+=tint*shaft*lvl*lvl*(.34+.5*mix(mix(uKick, uTone, smoothstep(.3, .5, k)), uHigh, smoothstep(.55, .75, k)))*exp(-max(d.y, 0.)/(.04+.34*lvl*shaft));
     float wave=pulse(d.y, 1.5, .2);
-    c+=tint*wave*.26+cSun*pow(s, 14.)*.3*uBeat*uLevel.x;
-    if(uAurora>.01)c+=(curtain(az, d.y, 0.)+curtain(az, d.y, 1.))*uAurora*(.16+.75*uOpen+.12*uBeat*uLevel.x)*(1.-cover*.75);
-    c+=cSun*smoothstep(.99935, .99955, s)*(9.+3.*uBeat*uLevel.x);
+    c+=tint*wave*.26+cSun*pow(s, 14.)*.3*uKick;
+    if(uAurora>.01)c+=(curtain(az, d.y, 0.)+curtain(az, d.y, 1.))*uAurora*(.16+.75*uOpen+.12*uKick)*(1.-cover*.75);
+    c+=cSun*smoothstep(.99935, .99955, s)*(9.+3.*uKick);
     vec3 cloud=cHaze*.55+cTop*.4+cSun*(.03+.34*pow(s, 3.)*(1.-cl*.6))+cGlint*.02*length(cHaze)*3.+cLamp*.01*exp(-d.y*3.);
     c=mix(c, cloud*(.8+.5*uOpen)+(cloud*1.4+tint*.5)*wave*(1.2-cl), cover*.82);
     gl_FragColor=vec4(c, 1.);
@@ -357,7 +357,7 @@ export function stage(
           void main(){
             ${glow}float done=step(vA, uPlay/uTotal);
             vec3 c=mix(vec3(.5, .42, .32), vec3(.85, .78, .66), done);
-            gl_FragColor=vec4(mist(c*(.25+done*(.35+.3*uBeat*uLevel.x)+uOpen*.2+blast*1.5), vW), 1.);
+            gl_FragColor=vec4(mist(c*(.25+done*(.35+.3*uKick)+uOpen*.2+blast*1.5), vW), 1.);
           }
         `,
       ),
@@ -471,7 +471,8 @@ export function stage(
           vec3 B=vec3(50., 22., 50.), p=position;
           float h=hash(position.xz);
           vH=h;
-          ${move}p=mod(p-cameraPosition, B)-B*.5+cameraPosition;
+          ${move}p.y+=uSnare*(.25+1.1*h); // a snare shakes the air
+          p=mod(p-cameraPosition, B)-B*.5+cameraPosition;
           vec3 d=p-uOrb;
           float near=exp(-dot(d, d)*.16);
           p+=normalize(d+vec3(0., .01, 0.))*near*1.5+vec3(-d.y, d.x, 0.)*near*.9;

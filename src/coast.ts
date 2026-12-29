@@ -52,7 +52,7 @@ const SHORE =
     vec3 plankton(vec2 p, float foam){
       vec2 g=p*7., f=fract(g)-.5;
       float h=hash(floor(g)), spark=step(.8, h)*smoothstep(.3, .05, length(f+(vec2(hash(floor(g)+3.), h)-.5)*.4))*exp(-distance(p, cameraPosition.xz)*.07);
-      return mix(cMid, cLow, .4)*foam*(.02+uBeat*uLevel.x*(.05+spark*.5));
+      return mix(cMid, cLow, .4)*foam*(.02+uKick*(.05+spark*.5));
     }
   `;
 
@@ -273,7 +273,7 @@ export function buildCoast(
         vH=position.y;
         vT=hash(instanceMatrix[3].xz);
         float gust=soft(w.xz*.07+vec2(uTime*.55, 0.));
-        w.x+=(gust*.9+.12*sin(uTime*2.3+w.z*1.7)+.25*uLevel.y*uBeat)*vH*vH*.55;
+        w.x+=(gust*.9+.12*sin(uTime*2.3+w.z*1.7)+.25*uTone)*vH*vH*.55;
         w.xyz+=brush(instanceMatrix[3].xyz, vH);
         vW=w.xyz;
         gl_Position=projectionMatrix*viewMatrix*w;
@@ -304,7 +304,8 @@ export function buildCoast(
   const bar = along(song.period * 4),
     skip = Math.max(1, Math.round(13 / bar)),
     posts = song.beats
-      .filter((t_, i) => (i - song.downbeat) % (4 * skip) === 0 && along(t_) > START && along(t_) < end)
+      .filter((_, i) => song.pos[i] === 0)
+      .filter((t_, i) => i % skip === 0 && along(t_) > START && along(t_) < end)
       .map((t, i) => ({ s: along(t), d: i % 2 ? 6.6 : 5.6, lean: (rnd() - 0.5) * 0.16 }));
   const post = mergeGeometries([
     new THREE.CylinderGeometry(0.05, 0.075, 1.7, 7).translate(0, 0.75, 0),

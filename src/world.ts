@@ -19,7 +19,12 @@ import { C, END, orbAt, stage, START, type Stage } from './stage';
 // Dots per point on a laptop. A phone has far fewer points on a much denser screen, so it gets more dots for each.
 const dense = () => Math.min(1.6, Math.max(1, Math.sqrt(1.3e6 / (innerWidth * innerHeight))));
 const SHARP = { auto: [1.5, 1.1, 0.8, 0.55], sharp: [2], fast: [0.8, 0.55] };
-export type Sound = { heard: number; sinceBeat: number; bars: number; period: number; levels: number[] };
+export type Sound = {
+  heard: number;
+  sinceBeat: number;
+  force: number;
+  ringing: { snare: number; high: number; tone: number; pitch: number };
+  bars: number; period: number; levels: number[] };
 
 export class World {
   open = false;
@@ -98,8 +103,9 @@ export class World {
     this.moments = [...moments].sort((a, b) => a - b);
     this.at = -1;
     U.uTotal.value = along(song.duration);
-    U.uMoment.value = along(this.moments[0]);
-    U.uWoke.value = U.uFront.value = U.uOpen.value = U.uTense.value = U.uPlay.value = 0;
+    U.uMoment.value = this.moments.length ? along(this.moments[0]) : -1e6;
+    U.uWoke.value = this.moments.length ? 0 : 1; // a song that stays the same all the way starts fully awake
+    U.uFront.value = U.uOpen.value = U.uTense.value = U.uPlay.value = 0;
     this.here?.roads().forEach((r) => r.dispose());
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -132,7 +138,7 @@ export class World {
         own = random(seed ^ (i * 7919));
       kit.leg(leg, p.kind, first, last, () =>
         p.kind === 'city'
-          ? buildCity(kit, this.art.city!, leg, song, moments[0], tones, own)
+          ? buildCity(kit, this.art.city!, leg, song, moments[0] ?? -1e3, tones, own)
           : p.kind === 'coast'
             ? buildCoast(kit, this.art.coast!, leg, song, tones, own)
             : BUILD[p.kind]({ kit, art: this.art.coast!, leg, song, tones, rnd: own }),
@@ -154,7 +160,17 @@ export class World {
     U.uTime.value = now;
     U.uPlay.value += (play - U.uPlay.value) * (Math.abs(play - U.uPlay.value) > 5 ? 0.22 : 1);
     U.uPace.value = pace(sound.heard);
-    U.uBeat.value = Math.exp(-sound.sinceBeat * 5) * (this.calm ? 0.3 : 1);
+    const less = this.calm ? 0.3 : 1,
+      { snare, high, tone, pitch } = sound.ringing;
+    U.uBeat.value = Math.exp(-sound.sinceBeat * 5) * less;
+    U.uKick.value = U.uBeat.value * sound.force * (0.3 + 0.7 * l.x);
+    // a new sound shows at once but never in a single frame, so nothing flickers
+    const rise = (u: { value: number }, to: number) =>
+      (u.value = to > u.value ? u.value + (to - u.value) * (1 - Math.exp(-dt * 70)) : to);
+    rise(U.uSnare, snare * less);
+    rise(U.uHigh, high * less);
+    rise(U.uTone, tone * less);
+    U.uPitch.value = pitch;
 
     // A song can have several big moments. Each one sends out its wave, and the light settles again before the next.
     const at = this.moments.findLastIndex((m) => sound.heard >= m),
@@ -197,7 +213,7 @@ export class World {
     this.eye +=
       (ground(x, s) + 3.35 + run.y * (run.flying ? 0.62 : 0.3) - this.dip * 0.35 - this.eye) *
       Math.min(1, dt * 9);
-    camera.position.set(x + shake, this.eye + (this.calm ? 0 : 0.035 * U.uBeat.value), -s);
+    camera.position.set(x + shake, this.eye + (this.calm ? 0 : 0.05 * U.uKick.value), -s);
     camera.rotation.set(-0.17, bend, 0, 'YXZ');
     const head = this.runner.frame(run, sound.heard, sound.bars, dt, sound.period);
     this.jolt = Math.max(0, this.jolt - dt * 2.5);
