@@ -212,7 +212,7 @@ async function start(from: HTMLElement) {
 }
 function finish() {
   if (!run || !song) return;
-  const key = `best ${level} ${name}`,
+  const key = `best 2 ${level} ${name}`, // 2: the levels changed, so older scores don't compare
     { blocks, gear } = run.track,
     rows = new Set(blocks.map((b) => b.t)).size,
     score = run.score;

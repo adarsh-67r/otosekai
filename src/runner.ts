@@ -1,13 +1,14 @@
 // Draws the run: the runner, the notes, the obstacles and the equipment.
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Body, type loadBody } from './body';
 import type { Kind } from './journey';
 import { along, GLOW, U } from './kit';
+import { box, PAINTED, part, rod, shapes, STUFF, type Solid } from './obstacles';
 import { FLY, SLIDE, type Gear, type Run, type Track } from './run';
 import { options } from './settings';
 import type { Shore } from './coast';
-import { C, lit, ROCK, WATER } from './stage';
+import { C, CAST, lit, ROCK, WATER } from './stage';
 
 export const LANE = 2.7;
 export type Way = {
@@ -15,153 +16,6 @@ export type Way = {
   ground: (x: number, s: number) => number;
   kindAt: (s: number) => Kind;
 };
-type Solid = THREE.BufferGeometry;
-// A piece of a shape: which material it has, and the middle of the piece it breaks into.
-const part = (g: Solid, n: number) => {
-  const f = g.index ? g.toNonIndexed() : g,
-    count = f.getAttribute('position').count;
-  f.deleteAttribute('uv');
-  if (!f.getAttribute('normal')) f.computeVertexNormals();
-  f.computeBoundingBox();
-  const mid = f.boundingBox!.getCenter(new THREE.Vector3());
-  f.setAttribute('part', new THREE.BufferAttribute(new Float32Array(count).fill(n), 1));
-  f.setAttribute(
-    'chunk',
-    new THREE.BufferAttribute(
-      Float32Array.from({ length: count * 3 }, (_, i) => mid.getComponent(i % 3)),
-      3,
-    ),
-  );
-  return f;
-};
-// A rock has no pieces of its own, so its faces are shared out between a dozen points inside it.
-function crack(g: Solid) {
-  const p = g.getAttribute('position'),
-    chunk = g.getAttribute('chunk'),
-    c = new THREE.Vector3(),
-    seeds = Array.from({ length: 12 }, (_, i) => {
-      const y = 1 - (2 * (i + 0.5)) / 12,
-        r = Math.sqrt(1 - y * y);
-      return new THREE.Vector3(Math.cos(i * 2.4) * r * 0.8, 0.9 + y, Math.sin(i * 2.4) * r * 0.8 - 1);
-    });
-  for (let i = 0; i < p.count; i += 3) {
-    c.set(0, 0, 0);
-    for (let k = 0; k < 3; k++) c.add(new THREE.Vector3().fromBufferAttribute(p, i + k));
-    c.divideScalar(3);
-    const s = seeds.reduce((a, b) => (a.distanceToSquared(c) < b.distanceToSquared(c) ? a : b));
-    for (let k = 0; k < 3; k++) chunk.setXYZ(i + k, s.x, s.y, s.z);
-  }
-  return g;
-}
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, n: number) =>
-  part(new THREE.BoxGeometry(w, h, d).translate(x, y, z), n);
-const rod = (r: number, long: number, y: number, n: number, x = 0, z = 0, flat = true) =>
-  part(
-    (flat
-      ? new THREE.CylinderGeometry(r, r, long, 12).rotateZ(Math.PI / 2)
-      : new THREE.CylinderGeometry(r * 0.8, r, long, 10)
-    ).translate(x, y, z),
-    n,
-  );
-
-// Parts: 0 plain, 1 its warning light, 2 striped, 3 glass.
-function shapes(city: boolean): Record<'low' | 'high' | 'full', Solid> {
-  const join = (list: Solid[]) => mergeGeometries(list)!;
-  if (city)
-    return {
-      low: join([
-        box(2.3, 0.34, 0.1, 0, 0.72, 0, 2),
-        box(2.3, 0.16, 0.1, 0, 0.34, 0, 2),
-        box(2.36, 0.05, 0.14, 0, 0.93, 0, 1),
-        ...[-0.95, 0.95].flatMap((x) => [
-          box(0.09, 0.9, 0.09, x, 0.45, 0, 0),
-          box(0.12, 0.06, 0.7, x, 0.03, 0, 0),
-        ]),
-      ]),
-      high: join([
-        box(2.5, 0.85, 0.22, 0, 1.92, 0, 0),
-        box(2.5, 0.07, 0.26, 0, 1.47, 0, 1),
-        box(2.5, 0.07, 0.26, 0, 2.36, 0, 1),
-        ...[-1.27, 1.27].map((x) => box(0.1, 2.7, 0.1, x, 1.35, 0, 0)),
-      ]),
-      full: join([
-        box(2.05, 2.1, 2.5, 0, 1.4, -1.35, 0),
-        box(1.9, 1.5, 0.8, 0, 1.05, -2.9, 0),
-        box(0.03, 1.75, 0.06, 0, 1.5, -0.08, 3),
-        ...[-0.22, 0.22].map((x) => box(0.035, 1.7, 0.07, x, 1.5, -0.06, 0)),
-        ...[-1, 1].flatMap((x) => [0.75, 1.5, 2.2].map((y) => box(0.1, 0.07, 0.08, x, y, -0.07, 3))),
-        box(2.1, 0.16, 0.16, 0, 0.42, -0.12, 2),
-        box(0.46, 0.13, 0.05, 0, 0.62, -0.06, 1),
-        box(2.1, 0.06, 0.1, 0, 2.47, -0.08, 1),
-        ...[-0.85, 0.85].flatMap((x) => [
-          box(0.18, 0.42, 0.1, x, 0.85, -0.08, 1),
-          part(
-            new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateZ(Math.PI / 2).translate(x, 0.36, -0.7),
-            3,
-          ),
-          part(
-            new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateZ(Math.PI / 2).translate(x, 0.36, -2.6),
-            3,
-          ),
-        ]),
-      ]),
-    };
-  const ball = new THREE.IcosahedronGeometry(1.15, 6);
-  ball.deleteAttribute('uv');
-  ball.deleteAttribute('normal');
-  const rock = mergeVertices(ball),
-    p = rock.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)],
-      k =
-        1 +
-        0.13 * Math.sin(x * 3.1 + y * 2) +
-        0.1 * Math.sin(z * 4.3 - y * 3) +
-        0.04 * Math.sin(x * 11 + z * 9);
-    p.setXYZ(i, x * k, y * k * 1.25, z * k);
-  }
-  rock.computeVertexNormals();
-  rock.translate(0, 0.9, -1);
-  return {
-    low: join([
-      rod(0.3, 2.4, 0.42, 0),
-      rod(0.12, 0.9, 0.8, 0, -0.5),
-      rod(0.035, 2.2, 0.76, 1),
-      rod(0.13, 0.7, 0.13, 0, -0.9, 0, false),
-      rod(0.13, 0.7, 0.13, 0, 0.9, 0, false),
-    ]),
-    high: join([
-      rod(0.13, 2.9, 2.35, 0),
-      rod(0.035, 2.5, 1.5, 1),
-      ...[-1.27, 1.27].map((x) => rod(0.12, 2.6, 1.2, 0, x, 0, false)),
-      ...[-0.8, -0.27, 0.27, 0.8]
-        .map((x) => [
-          part(new THREE.SphereGeometry(0.2, 18, 14).scale(1, 1.2, 1).translate(x, 1.85, 0), 1),
-          box(0.17, 0.05, 0.17, x, 2.09, 0, 3),
-          box(0.15, 0.04, 0.15, x, 1.61, 0, 3),
-          box(0.02, 0.24, 0.02, x, 2.22, 0, 3),
-        ])
-        .flat(),
-    ]),
-    full: join([
-      crack(part(rock, 0)),
-      part(new THREE.TorusGeometry(1.32, 0.035, 6, 40).rotateX(Math.PI / 2).translate(0, 0.12, -1), 1),
-    ]),
-  };
-}
-// Out of town the obstacles are made of what lies around.
-const STUFF: Partial<Record<Kind, number[]>> = {
-  coast: [0.2, 0.16, 0.125],
-  canyon: [0.5, 0.23, 0.11],
-  lava: [0.06, 0.05, 0.055],
-  snow: [0.42, 0.52, 0.66],
-  fields: [0.3, 0.24, 0.16],
-  sky: [0.46, 0.43, 0.4],
-  reef: [0.42, 0.2, 0.19],
-  cave: [0.17, 0.15, 0.26],
-  shrine: [0.25, 0.26, 0.25],
-};
-const WHERE: Kind[] = ['coast', 'canyon', 'lava', 'snow', 'fields', 'sky', 'reef', 'cave', 'shrine'];
 // What an obstacle throws into the air when it lands and on the beat: its colour, how it falls (less than 0 rises), and how fast it leaves.
 const PUFF: Record<Kind, { tint: number[]; fall: number; fast: number }> = {
   city: { tint: [0.2, 0.19, 0.18], fall: 0.25, fast: 1.6 },
@@ -219,7 +73,7 @@ const PAINT = [
   [0.12, 0.19, 0.3],
   [0.33, 0.13, 0.08],
 ]; // trucks
-const WARN = { low: 'vec3(.95,.55,.12)', high: 'vec3(.95,.72,.42)', full: 'vec3(.72,.1,.06)' }; // jump, slide, get out of the lane
+const WARN = { low: [0.95, 0.55, 0.12], high: [0.95, 0.72, 0.42], full: [0.72, 0.1, 0.06] }; // jump, slide, get out of the lane
 
 const SPECKS = 1100;
 export class RunView {
@@ -270,14 +124,16 @@ export class RunView {
           k = Math.ceil(2.2 / ((beats[i] - beats[Math.max(0, i - 4)]) / Math.min(4, i || 1) || 0.5));
         return still || i < k ? -1e6 : along(beats[i - k]);
       };
-    for (const town of [true, false]) {
-      const kinds = shapes(town);
+    const where = track.blocks.map((b) => place.kindAt(along(b.t)));
+    for (const here of new Set(where)) {
+      const town = here === 'city' || here === 'tunnel',
+        three = shapes(here);
       for (const kind of ['low', 'high', 'full'] as const) {
         const mine = track.blocks
-          .map((b, i) => ({ ...b, i, of: STUFF[place.kindAt(along(b.t))] }))
-          .filter((b) => b.kind === kind && !b.of === town);
+          .map((b, i) => ({ ...b, i }))
+          .filter((b) => b.kind === kind && where[b.i] === here);
         if (!mine.length) continue;
-        const g = kinds[kind],
+        const g = three[kind],
           give = (name: string, size: number, list: number[]) =>
             g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(list), size));
         give(
@@ -288,26 +144,23 @@ export class RunView {
         give(
           'hue',
           3,
-          mine.flatMap((b) => b.of ?? PAINT[b.i % PAINT.length]),
-        );
-        give(
-          'where',
-          1,
-          mine.map((b) => WHERE.indexOf(place.kindAt(along(b.t)))),
+          mine.flatMap((b) => STUFF[here] ?? PAINT[b.i % PAINT.length]),
         );
         give(
           'away',
           1,
           mine.map((b) => b.lane || (b.i % 2 ? 1 : -1)),
         );
+        // uAs: 0 to jump, 1 to slide under, 2 to run around. One program for all three in a place.
         const mesh = add(
           g,
           lit(
             `
-              attribute float part, gone, up, away, where;
+              uniform float uAs;
+              attribute float part, gone, up, away;
               attribute vec3 hue, chunk;
               varying vec3 vW, vN, vL, vHue;
-              varying float vP, vG, vB, vK;
+              varying float vP, vG, vB, vOwn;
               vec3 turn(vec3 p, float a, float b){
                 p.yz=mat2(cos(a), sin(a), -sin(a), cos(a))*p.yz;
                 p.xy=mat2(cos(b), sin(b), -sin(b), cos(b))*p.xy;
@@ -315,29 +168,39 @@ export class RunView {
               }
               void main(){
                 float q=gone<0.?0.:uTime-gone, far=uPlay-up, k=clamp(far/8.+1., 0., 1.);
+                bool high=uAs>.5&&uAs<1.5, full=uAs>1.5, truck=${town}&&full;
                 vG=clamp((q-1.5)*2., 0., 1.);
                 vP=part;
                 vL=position;
                 vHue=hue;
-                vK=where;
+                vOwn=hash(chunk.xy*7.+chunk.z);
                 vec3 p=position, n=normal, o=vec3(0.);
                 float bass=uKick*1.3, seat=instanceMatrix[3].z;
-                ${
-                  kind === 'high'
-                    ? `float hang=${town ? 'step(abs(p.x),1.26)' : 'step(.5,part)*step(1.55,p.y)'},a=(.10*sin(uTime*2.3+seat)+.2*bass*sin(seat*3.+p.x*2.))*hang;p.yz=vec2(2.35,0.)+mat2(cos(a),sin(a),-sin(a),cos(a))*(p.yz-vec2(2.35,0.));` // hung from its beam, so it swings
-                    : town && kind === 'full'
-                      ? 'if(p.y>.75){p.y+=.09*bass;p.x+=(p.y-.75)*.035*bass*sin(seat);}' // a truck bounces on its wheels
-                      : 'p.y*=1.+.09*bass;p.xz*=1.-.03*bass;p.x+=.045*uSnare*sin(uTime*55.+seat)*smoothstep(0.,1.,p.y);'
-                } if(far<60.){
-                  ${kind === 'full' ? 'o.y=26.*(1.-k*k);' : 'p.y*=k*k;'}p.y*=1.+(far>0.?-.34*exp(-far*.32)*cos(far*.95):0.);
+                if(high){
+                  // hung from its beam, so it swings
+                  float hang=step(abs(p.x), ${town ? '1.26' : '1.12'})*${town ? '1.' : 'step(1.4, p.y)*step(p.y, 2.28)'}, a=(.10*sin(uTime*2.3+seat)+.2*bass*sin(seat*3.+p.x*2.)+.16*uSnare*sin(uTime*9.+p.x*3.))*hang;
+                  p.yz=vec2(2.35, 0.)+mat2(cos(a), sin(a), -sin(a), cos(a))*(p.yz-vec2(2.35, 0.));
+                }
+                else if(truck){
+                  if(p.y>.75){p.y+=.09*bass;p.x+=(p.y-.75)*.035*bass*sin(seat);} // a truck bounces on its wheels
+                }
+                else{
+                  p.y*=1.+.09*bass;
+                  p.xz*=1.-.03*bass;
+                  p.x+=.04*uSnare*sin(uTime*55.+seat)*smoothstep(0., 1., p.y); // and everything rattles with the snare
+                }
+                if(far<60.){
+                  if(full)o.y=26.*(1.-k*k);
+                  else p.y*=k*k;
+                  p.y*=1.+(far>0.?-.34*exp(-far*.32)*cos(far*.95):0.);
                   if(k<=0.)p*=0.;
                 }
                 // Hit: every piece is thrown on its own, falls, bounces twice and slides to a stop.
                 if(q>0.){
-                  vec3 mid=${town && kind === 'full' ? 'vec3(0.,1.2,-1.5)' : 'chunk'};
-                  float h=hash(mid.xz+mid.y*3.7+seat), h2=hash(mid.yx+seat*.7), lift=${town && kind === 'full' ? '5.5' : '3.+5.*h'}, G=26., low=.18, t1=(lift+sqrt(lift*lift+2.*G*max(0., mid.y-low)))/G, v2=(G*t1-lift)*.42, t2=2.*v2/G, v3=v2*.4, t3=2.*v3/G, end=t1+t2+t3;
+                  vec3 mid=truck?vec3(0., 1.2, -1.5):chunk;
+                  float h=hash(mid.xz+mid.y*3.7+seat), h2=hash(mid.yx+seat*.7), lift=truck?5.5:3.+5.*h, G=26., low=.18, t1=(lift+sqrt(lift*lift+2.*G*max(0., mid.y-low)))/G, v2=(G*t1-lift)*.42, t2=2.*v2/G, v3=v2*.4, t3=2.*v3/G, end=t1+t2+t3;
                   float y=q<t1?mid.y+lift*q-.5*G*q*q:q<t1+t2?low+v2*(q-t1)-.5*G*(q-t1)*(q-t1):q<end?low+v3*(q-t1-t2)-.5*G*(q-t1-t2)*(q-t1-t2):low;
-                  float run=min(q, t1)+(1.-exp(-max(0., q-t1)*2.2))/2.2, spin=min(q, end)*(q<t1?1.:mix(1., .8, min(1., (q-t1)/max(.01, end-t1))))*${town && kind === 'full' ? '2.2' : '(6.+8.*h2)'};
+                  float run=min(q, t1)+(1.-exp(-max(0., q-t1)*2.2))/2.2, spin=min(q, end)*(q<t1?1.:mix(1., .8, min(1., (q-t1)/max(.01, end-t1))))*(truck?2.2:6.+8.*h2);
                   p=turn(p-mid, -spin, spin*away*.6*(h-.3))+mid;
                   n=turn(n, -spin, spin*away*.6*(h-.3));
                   o+=vec3((away*(1.5+3.5*h2)+mid.x*2.2)*run, y-mid.y, -(uPace*.95+2.+7.*h)*run);
@@ -353,32 +216,36 @@ export class RunView {
             WATER +
               ROCK +
               `
+                uniform float uAs;
+                uniform vec3 warn;
                 varying vec3 vW, vN, vL, vHue;
-                varying float vP, vG, vB, vK;
+                varying float vP, vG, vB, vOwn; // vOwn: a number for each piece
                 void main(){
                   float out_=max(vG, vB);
                   if(out_>=1.||hash(floor(gl_FragCoord.xy*.5))<out_)discard;
-                  vec3 warn=${WARN[kind]}, n=normalize(vN), v=normalize(vW-cameraPosition);
-                  float near=exp(-max(0., -vW.z-uPlay)*.03), beat=uKick;
-                  vec3 base=${town ? (kind === 'full' ? 'vHue*(abs(n.x)>.7?.8+.3*smoothstep(-.4,.4,sin(vL.z*26.)):1.)*(1.-.45*smoothstep(1.3,.4,vL.y+.5*soft(vL.xz*5.+vL.y*3.)))' : 'vec3(.07,.075,.085)') : kind === 'full' ? 'vHue*(.4+.7*soft(vL.xy*2.3+vL.z*vec2(1.7,-1.3))+.5*soft(vL.zy*7.+vL.x*vec2(5.,3.)))' : `mix(vHue,vec3(.27,.17,.095),.72)*(.45+.6*soft(${kind === 'high' ? 'abs(vL.x)>1.1&&vL.y<2.2?vec2((vL.x+vL.z)*17.,vL.y*1.6):' : ''}vec2((vL.y+vL.z)*17.,vL.x*1.6))+.45*soft(vL.xy*23.+vL.z*19.))`};
-                  ${!town && kind === 'low' ? 'if(vP<.5&&abs(n.x)>.85)base=vec3(.46,.33,.2)*(.75+.25*sin(length(vL.yz-vec2(.42,0.))*75.));' : ''} if(vP>1.5&&vP<2.5)base=mix(vec3(.62, .6, .56), warn*.75, step(.5, fract((vL.x+vL.y)*1.9)));
-                  if(vP>2.5)base=vec3(.012);
-                  ${town ? '' : kind === 'full' ? 'vec3 m;if(vP<.5){base=vHue*(.35+2.6*dot(vec3(.4),stone(vL*4.5,n,m)));n=m;}' : ''} ${
-                    town
-                      ? ''
-                      : `vec3 extra=vec3(0.);if(vP<.5){float top=smoothstep(.35,.7,n.y+.35*(soft(vL.xz*4.+vL.y*2.)-.5));   // what the place has left on it
-           if(vK>2.5&&vK<3.5)base=mix(base,vec3(.78,.84,.95),top);else if(vK>3.5&&vK<5.5||vK>7.5)base=mix(base,vec3(.10,.15,.045)*(.6+.8*soft(vL.xz*9.)),top*.85);else if(vK<.5||vK>.5&&vK<1.5)base=mix(base,vK<.5?vec3(.5,.4,.28):vec3(.62,.33,.17),top*.6);
-           else if(vK>1.5&&vK<2.5)extra=vec3(1.7,.27,.02)*net(vL.xy*1.7+vL.z*vec2(.9,1.3))*${kind === 'full' ? '1.' : '.4'}*(.25+.6*beat+.3*uLevel.x);else if(vK>5.5&&vK<6.5)extra=base*cSun*net(vW.xz*.6+vW.y*.4+uTime*.12)*.9*max(n.y+.3,0.);else if(vK>6.5&&vK<7.5)extra=vec3(.5,.47,.6)*step(.93,hash(floor(vL.xy*11.+vL.z*7.)))*(.15+.5*uHigh);}`
-                  } vec3 c=base*(haze(vec3(n.x, abs(n.y)+.2, n.z))*1.5+cLamp*.16*(.5+.5*n.y)+cSun*.45*max(dot(n, uSunDir), 0.)+orb(vW)*1.2+.035);
+                  vec3 n=normalize(vN), v=normalize(vW-cameraPosition), m=n, base=vec3(.012), extra=vec3(0.);
+                  float near=exp(-max(0., -vW.z-uPlay)*.03), beat=uKick, rim=pow(1.-abs(dot(v, n)), 2.);
+                  if(vP>1.5&&vP<2.2)base=mix(vec3(.62, .6, .56), warn*.75, step(.5, fract((vL.x+vL.y)*1.9)));
+                  ${PAINTED[here]}
+                  vec3 c=base*(haze(vec3(n.x, abs(n.y)+.2, n.z))*1.5+cLamp*.16*(.5+.5*n.y)+cSun*.45*max(dot(n, uSunDir), 0.)+orb(vW)*1.2+.035);
                   c+=haze(reflect(v, n))*pow(1.-abs(dot(v, n)), 4.)*.6;
-                  if(vP>.5&&vP<1.5)c=warn*(haze(vec3(0., .3, -1.))*1.2+cSun*.35*max(n.y, .3)+.16+${kind === 'high' ? '.08' : '.05'}+.12*beat+.12*near)${town ? '*(.55+.75*step(.5,fract(uTime*1.6+step(0.,vL.x)*.5)))' : ''}; // warning lamps blink left and right
-                  ${town && kind === 'high' ? 'if(vP<.5&&abs(vL.x)<1.2){float u=(fract(vL.x/.6)-.5)*.6;c+=vec3(1.1,.62,.2)*smoothstep(.055,.035,abs(vL.y-1.84-abs(u)*.8))*step(abs(u),.21)*(.55+.45*beat);}' : ''} ${!town && kind === 'high' ? 'if(vP>.5&&vP<1.5&&vL.y>1.56){float face=abs(dot(v,n));c=mix(vec3(.62,.13,.03),vec3(1.25,.72,.32),face*face)*(.66+.34*abs(sin(vL.y*52.)))*(.75+.3*beat+.15*near);}' : ''} ${town ? '' : 'c+=extra;'}gl_FragColor=vec4(mist(c, vW), 1.);
+                  if(vP>.5&&vP<1.5)c=warn*(haze(vec3(0., .3, -1.))*1.2+cSun*.35*max(n.y, .3)+.22+.12*beat+.12*near)${town ? '*(.55+.75*step(.5, fract(uTime*1.6+step(0., vL.x)*.5)))' : ''}; // warning lamps blink left and right
+                  ${town ? 'if(uAs>.5&&uAs<1.5&&vP<.5&&abs(vL.x)<1.2){float u=(fract(vL.x/.6)-.5)*.6;c+=vec3(1.1, .62, .2)*smoothstep(.055, .035, abs(vL.y-1.84-abs(u)*.8))*step(abs(u), .21)*(.55+.45*beat);}' : ''}
+                  ${here === 'coast' || here === 'shrine' ? `if(vP>4.5${here === 'shrine' ? '&&uAs>1.5' : ''}){float face=abs(dot(v, n));c=mix(vec3(.62, .13, .03), vec3(1.25, .72, .32), face*face)*(.66+.34*abs(sin(vL.y*52.)))*(.75+.4*uTone+.15*near);}` : ''}
+                  c+=extra;
+                  gl_FragColor=vec4(mist(c, vW), 1.);
                 }
               `,
-            { rock: { value: art.rock }, bumps: { value: art.bumps } },
+            {
+              rock: { value: art.rock },
+              bumps: { value: art.bumps },
+              uAs: { value: { low: 0, high: 1, full: 2 }[kind] },
+              warn: { value: new THREE.Vector3(...WARN[kind]) },
+            },
           ),
           mine.length,
         );
+        mesh.layers.enable(CAST);
         mine.forEach((b, k) => {
           mesh.setMatrixAt(k, spot(b.t, b.lane, 0));
           const s = along(b.t),
@@ -409,12 +276,13 @@ export class RunView {
       new THREE.PlaneGeometry(1, 1),
       lit(
         `
-          attribute float gone;
+          attribute float gone, sound;
           varying vec2 vU;
-          varying float vG, vD, vX;
+          varying float vG, vD, vX, vS;
           varying vec3 vC;
           void main(){
             vU=uv*2.-1.;
+            vS=sound;
             vG=gone<0.?0.:clamp((uTime-gone)*4.5, 0., 1.);
             vec4 c=instanceMatrix*vec4(0., 0., 0., 1.);
             if(gone>0.)c.xyz=mix(c.xyz, uOrb, 1.-pow(1.-vG, 3.));
@@ -423,26 +291,34 @@ export class RunView {
             vC=c.xyz;
             vec4 m=viewMatrix*c;
             vD=-m.z;
-            m.xy+=position.xy*(gone<-1.5?0.:.95-vG*.6+.1*uBeat);
+            m.xy+=position.xy*(gone<-1.5?0.:(sound>1.5?.74:sound>.5?.9:1.04)-vG*.6+.12*(sound>1.5?uHigh:sound>.5?uTone:uKick));
             gl_Position=projectionMatrix*m;
           }
         `,
         `
           varying vec2 vU;
-          varying float vG, vD, vX;
+          varying float vG, vD, vX, vS;
           varying vec3 vC;
           void main(){
+            vec3 metal=vS>1.5?vec3(.78, .84, .9):vS>.5?vec3(1., .86, .7):vec3(1., .62, .2); // gold for drums, pearl for the melody, silver for hi-hats
             float r=length(vU)/(.40+.05*uBeat);
             if(r>1.||vG>=1.||vD<3.2)discard;
             float z=sqrt(max(0., 1.-r*r));
             vec3 R=vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), Y=vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), n=normalize(R*vU.x/.42+Y*vU.y/.42+normalize(cameraPosition-vC)*z), v=normalize(vC-cameraPosition);
-            gl_FragColor=vec4(mist(vec3(1., .66, .24)*(haze(vec3(n.x, abs(n.y)+.1, n.z))*.9+cSun*.4*max(dot(n, uSunDir), 0.)+.30+.22*n.y+.1*uKick)+vec3(1., .9, .7)*pow(max(n.y*.8+z*.5, 0.), 14.)*.5, vC), 1.);
+            gl_FragColor=vec4(mist(metal*(haze(vec3(n.x, abs(n.y)+.1, n.z))*.9+cSun*.4*max(dot(n, uSunDir), 0.)+.30+.22*n.y+.1*uKick)+vec3(1., .9, .7)*pow(max(n.y*.8+z*.5, 0.), 14.)*.5, vC), 1.);
           }
         `,
         {},
         {},
       ),
       track.notes.length,
+    );
+    this.notes.geometry.setAttribute(
+      'sound',
+      new THREE.InstancedBufferAttribute(
+        Float32Array.from({ length: Math.max(1, track.notes.length) }, (_, i) => track.notes[i]?.as ?? 0),
+        1,
+      ),
     );
     const there = this.notes.geometry.getAttribute('gone');
     track.notes.forEach((n, i) => {
@@ -687,6 +563,7 @@ export class RunView {
     this.body = new Body(gltf);
     this.body.parts.forEach((m) => {
       m.material = cloth(m.name.endsWith('_2'));
+      m.layers.enable(CAST);
     });
     this.body.root.rotation.y = Math.PI;
     this.figure.add(this.body.root);

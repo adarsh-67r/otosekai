@@ -14,7 +14,7 @@ import { along, pace, random, smooth, U, when } from './kit';
 import { BUILD } from './places';
 import type { Run, Track } from './run';
 import { LANE, RunView } from './runner';
-import { C, END, orbAt, stage, START, type Stage } from './stage';
+import { C, CAST, END, orbAt, stage, START, type Stage } from './stage';
 
 // Dots per point on a laptop. A phone has far fewer points on a much denser screen, so it gets more dots for each.
 const dense = () => Math.min(1.6, Math.max(1, Math.sqrt(1.3e6 / (innerWidth * innerHeight))));
@@ -24,7 +24,10 @@ export type Sound = {
   sinceBeat: number;
   force: number;
   ringing: { snare: number; high: number; tone: number; pitch: number };
-  bars: number; period: number; levels: number[] };
+  bars: number;
+  period: number;
+  levels: number[];
+};
 
 export class World {
   open = false;
@@ -40,6 +43,10 @@ export class World {
   private at = -1; // which big moment was the last one
   private film: EffectComposer;
   private view = new RenderPass(this.scene, this.camera);
+  private sun = new THREE.OrthographicCamera(-30, 30, 30, -30, 1, 140);
+  private shadow = new THREE.WebGLRenderTarget(2048, 2048, {
+    depthTexture: new THREE.DepthTexture(2048, 2048),
+  });
   private slow = 0;
   private pace = 1 / 60; // how long a picture takes, evened out
   private limit = 1 / 45; // slower than this is too slow
@@ -62,6 +69,7 @@ export class World {
     this.film.addPass(this.view);
     this.film.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.14, 0.5, 1.1));
     this.film.addPass(new OutputPass());
+    this.sun.layers.set(CAST);
     this.camera.layers.enable(1); // what the wet road doesn't need to mirror
     document.body.prepend(this.renderer.domElement);
     addEventListener('resize', () => this.resize());
@@ -151,6 +159,39 @@ export class World {
     this.fresh = true;
   }
 
+  // Looks at the runner's surroundings from the sun, and keeps how far it could see. Only where there is daylight, and only
+  // while the computer keeps up: the places without it have their own simpler shadows.
+  private shade(play: number) {
+    const { r, g, b } = C.cSun.value,
+      sun = this.sun;
+    C.uShadow.value = null; // it can't be read while it is being drawn
+    C.uReal.value = 0;
+    if ((r + g + b) * 0.4 < 0.15 || this.sharp[0] < 1) return;
+    const { x, y, z } = U.uSunDir.value,
+      s = play + 18,
+      mid = new THREE.Vector3(this.here!.centre(s), 0, -s);
+    sun.position
+      .set(x, Math.max(y, 0.34 * Math.hypot(x, z)), z)
+      .normalize()
+      .multiplyScalar(70);
+    sun.up.set(0, 1, 0);
+    sun.lookAt(0, 0, 0);
+    sun.updateMatrixWorld();
+    // moved in whole dots, so the edges don't crawl as you run
+    const dot = 60 / 2048,
+      side = new THREE.Vector3().setFromMatrixColumn(sun.matrixWorld, 0),
+      up = new THREE.Vector3().setFromMatrixColumn(sun.matrixWorld, 1);
+    for (const a of [side, up]) mid.addScaledVector(a, Math.round(mid.dot(a) / dot) * dot - mid.dot(a));
+    sun.position.add(mid);
+    sun.updateMatrixWorld();
+    C.uSunView.value.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse);
+    this.renderer.setRenderTarget(this.shadow);
+    this.renderer.render(this.scene, sun);
+    this.renderer.setRenderTarget(null);
+    C.uShadow.value = this.shadow.depthTexture;
+    C.uReal.value = 1;
+  }
+
   frame(now: number, dt: number, sound: Sound, run: Run) {
     const play = along(sound.heard),
       l = this.level,
@@ -220,6 +261,7 @@ export class World {
     if (!this.calm) this.dip = Math.max(this.dip, this.runner.thud);
     this.runner.thud = 0;
     orbAt(head[0], head[1], head[2]);
+    this.shade(play);
     this.film.render(dt);
     this.fresh = false;
     this.dip *= Math.exp(-dt * 9);

@@ -36,7 +36,16 @@ function fftMag(re: Float32Array, im: Float32Array, n: number) {
 }
 
 // One thing you hear start, and how much of it is a kick, a snare, a high sound or a note, each 0 to 1.
-export type Hit = { t: number; f: number; force: number; kick: number; snare: number; high: number; tone: number; pitch: number };
+export type Hit = {
+  t: number;
+  f: number;
+  force: number;
+  kick: number;
+  snare: number;
+  high: number;
+  tone: number;
+  pitch: number;
+};
 export const SOUNDS = ['kick', 'snare', 'high', 'tone'] as const;
 
 // A hit is a peak in the onsets. What it is shows a moment later: a kick leaves lows, a snare leaves noise everywhere,
@@ -312,7 +321,8 @@ export function analyse(mono: Float32Array, sr: number) {
   let beatF = follow();
   // A drum on every beat and another halfway between all of them: the song really goes twice as fast.
   const drum = new Float32Array(frames);
-  for (const h of hits) for (let d = -3; d <= 3; d++) drum[h.f + d] = Math.max(drum[h.f + d], h.kick, h.snare);
+  for (const h of hits)
+    for (let d = -3; d <= 3; d++) drum[h.f + d] = Math.max(drum[h.f + d], h.kick, h.snare);
   const share = (at: number) => {
     let n = 0;
     for (let i = 0; i + 1 < beatF.length; i++)
@@ -494,7 +504,9 @@ export function findMoments(a: Song) {
 // What the ground moves to: every kick that is heard, and the beat itself where there are no kicks for a while.
 export type Pulse = { t: number; force: number };
 export function pulses(a: Song): Pulse[] {
-  const kicks = a.hits.filter((h) => h.kick > 0.4).map((h) => ({ t: h.t, force: h.kick * (0.5 + 0.5 * h.force) })),
+  const kicks = a.hits
+      .filter((h) => h.kick > 0.4)
+      .map((h) => ({ t: h.t, force: h.kick * (0.5 + 0.5 * h.force) })),
     bare = a.beats
       .filter((t) => !kicks.some((k) => Math.abs(k.t - t) < 2.5 * a.period))
       .map((t) => ({ t, force: 0.6 })),

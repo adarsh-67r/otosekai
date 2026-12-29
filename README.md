@@ -61,10 +61,11 @@ Built with TypeScript, Three.js, the Web Audio API and Vite. Works in a recent b
 
 | File | Purpose |
 | --- | --- |
-| `src/analysis.ts` | Tempo, beats, loudness and big moments |
+| `src/analysis.ts` | Tempo, beats, loudness, big moments, and each kick, snare and note |
 | `src/journey.ts` | Splits a song into parts and picks a place for each |
 | `src/run.ts` | Game rules: lanes, obstacles, equipment, scoring |
-| `src/runner.ts` | The runner, obstacles, notes and dust |
+| `src/runner.ts` | The runner, notes and dust, and how obstacles move |
+| `src/obstacles.ts` | The obstacles of every place |
 | `src/places.ts`, `src/city.ts`, `src/coast.ts` | The eleven places |
 | `src/stage.ts`, `src/world.ts` | Light, weather, road and camera |
 | `src/landing.ts`, `src/field.ts` | The landing page |

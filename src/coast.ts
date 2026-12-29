@@ -52,7 +52,7 @@ const SHORE =
     vec3 plankton(vec2 p, float foam){
       vec2 g=p*7., f=fract(g)-.5;
       float h=hash(floor(g)), spark=step(.8, h)*smoothstep(.3, .05, length(f+(vec2(hash(floor(g)+3.), h)-.5)*.4))*exp(-distance(p, cameraPosition.xz)*.07);
-      return mix(cMid, cLow, .4)*foam*(.02+uKick*(.05+spark*.5));
+      return mix(cMid, cLow, .4)*foam*(.02+uKick*.05+spark*(uHigh*.9+uTone*.5));
     }
   `;
 
@@ -195,7 +195,7 @@ export function buildCoast(
             float grain=.7+.3*soft(vW.xz*9.);
             float foam=(smoothstep(.5, .9, vC)*smoothstep(34., 18., o)*(.5+.5*soft(vW.xz*vec2(.9, 1.4)))+wash(max(0., edge(vA.y)-vA.x), vW.xz)*smoothstep(30., 12., o))*grain;
             c=mix(c, sunlit(vec3(.85), vec3(0., 1., 0.)), clamp(foam, 0., 1.)*.85)+plankton(vW.xz, foam);
-            c+=orb(vW)*.12+cMid*crest(vA.y)*.3;
+            c+=orb(vW)*.12+cMid*crest(vA.y)*.3+mix(cGlint, cSun, .35)*smoothstep(.15, .9, vC)*uTone*.45; // the melody shines through the tops of the waves
             gl_FragColor=vec4(mist(c, vW), 1.);
           }
         `,

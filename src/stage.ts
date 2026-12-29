@@ -33,6 +33,7 @@ export async function tile(url: string) {
   return t;
 }
 
+export const CAST = 2; // the layer of everything that throws a real shadow
 const colour = () => ({ value: new THREE.Color() });
 export const C = {
   cTop: colour(),
@@ -49,6 +50,9 @@ export const C = {
   uTurn: { value: 0 },
   uRoll: { value: 0 },
   uOrb: { value: new THREE.Vector3() },
+  uSunView: { value: new THREE.Matrix4() },
+  uShadow: { value: null as THREE.Texture | null },
+  uReal: { value: 0 }, // 1 when the shadows are drawn from the sun, 0 when they are only guessed
   uCast: { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, 0, 0, 0)) },
 }; // uCast: what throws a shadow near you: x, z, how wide, how tall
 export const orbAt = (x: number, y: number, z: number) => C.uOrb.value.set(x, y, z);
@@ -58,16 +62,18 @@ export const LIGHT =
     uniform vec3 cSun, cTop, cHaze, cLow, cMid, cGlint, cLamp, uOrb;
     uniform vec4 uCast[10];
     uniform vec2 uEnds;
+    uniform mat4 uSunView;
+    uniform float uReal;
     uniform float uRain, uCloud, uStars, uAurora, uTurn, uRoll;
     vec3 haze(vec3 d){
       float s=max(dot(d, uSunDir), 0.);
       return(mix(cHaze, cTop, smoothstep(-.04, .42, d.y))+cSun*(pow(s, 5.)*.16+pow(s, 40.)*.35))*(.75+.6*uOpen)
-        +mix(cMid, cHaze, .4)*exp(-abs(d.y)*8.)*uLevel.x*(.06+.24*uBeat); // the mist glows with the bass
+        +mix(cMid, cHaze, .4)*exp(-abs(d.y)*8.)*uLevel.x*(.10+.05*uBeat); // the mist glows with the bass
     }
     // Every beat starts a wave: this is how strongly it lights what is d away, when it moves at this speed.
     float pulse(float d, float speed, float wide){
       float since=-.2*log(max(uBeat, .0001));
-      return smoothstep(wide, 0., abs(d-since*speed))*exp(-since*2.6)*uLevel.x;
+      return smoothstep(wide, 0., abs(d-since*speed))*smoothstep(0., .07, since)*exp(-since*2.6)*uLevel.x; // it grows over a few pictures: a light that is suddenly there is a flash
     }
     // Everything passes through here last. A place ends in a ragged line, where the next one begins.
     vec3 mist(vec3 c, vec3 w){
@@ -79,13 +85,26 @@ export const LIGHT =
     #endif
       vec3 v=w-cameraPosition;
       float d=length(v), wave=pulse(d-7., 110., 5.+d*.12);
-      c+=(min(c*2.2, vec3(.12))+mix(cMid, cGlint, .3)*.16)*wave; // it rolls away over ground, walls and hills, but bright walls must not flash
+      c+=(min(c*1.7, vec3(.075))+mix(cMid, cGlint, .3)*.15)*wave; // it rolls away over ground, walls and hills, but bright walls must not flash
       return mix(c, haze(v/d), 1.-exp(-pow(d*uFog, 1.5)));
     }
     vec3 orb(vec3 w){
       float d=distance(w, uOrb);
       return vec3(1., .86, .68)*(.3+uLevel.y*.15)*.8/(1.+d*d*.35);
     }
+  #ifdef FRAG
+    uniform sampler2D uShadow;
+    // What the sun can't see is in shadow. Nine looks around the spot make the edge soft.
+    float sunlight(vec3 w){
+      vec3 p=(uSunView*vec4(w, 1.)).xyz*.5+.5;
+      vec2 e=min(p.xy, 1.-p.xy);
+      float rim=smoothstep(0., .06, min(e.x, e.y));
+      if(rim<=0.||p.z>=1.)return 1.;
+      float k=0.;
+      for(int y=-1;y<2;y++)for(int x=-1;x<2;x++)k+=step(p.z-.0016, texture2D(uShadow, p.xy+vec2(x, y)*.0009).r);
+      return mix(1., k/9., rim);
+    }
+  #endif
     // Shadows on the ground: dark where a thing stands, and stretching away from the sun.
     float shade(vec3 w){
       float k=1.;
@@ -99,13 +118,16 @@ export const LIGHT =
         if(dot(d, d)>90.)continue;
         if(c.w<0.){
           vec2 g=abs(d-away*min(4., 2.*low/max(uSunDir.y, .12)));
-          k*=1.-.5*day*smoothstep(1.5, 1.2, g.x)*smoothstep(.5, .15, g.y);
+          if(uReal<.5)k*=1.-.5*day*smoothstep(1.5, 1.2, g.x)*smoothstep(.5, .15, g.y);
           continue;
         }
         float foot=exp(-dot(d, d)/(c.z*c.z)*1.25), reach=min(5.5, c.w*low/max(uSunDir.y, .12)), t=clamp(dot(d, away)/reach, 0., 1.);
         float side=length(d-away*t*reach), thrown=smoothstep(c.z*(1.+t*.5), c.z*(.72-t*.45), side)*(1.-t*.75)*day;
-        k*=(1.-.62*foot)*(1.-.55*thrown);
+        k*=(1.-(uReal>.5?.35:.62)*foot)*(1.-(uReal>.5?0.:.55)*thrown);
       }
+    #ifdef FRAG
+      if(uReal>.5)k*=mix(1., sunlight(w), .62*day);
+    #endif
       return k;
     }
     // Things that bend: pushed aside by the runner, and by the wave of a big moment. h is how high up the stem you are.
@@ -200,13 +222,13 @@ const SKY = `
     float k=soft(vec2(az*7.+uTurn, uTime*.06)), lvl=mix(mix(uLevel.x, uLevel.y, smoothstep(.3, .5, k)), uLevel.z, smoothstep(.55, .75, k));
     float shaft=smoothstep(.25, .8, soft(vec2(az*19.+uTurn*3., uTime*.12)));
     vec3 tint=mix(cMid, cGlint, k)*.75+cHaze*.25;
-    c+=tint*shaft*lvl*lvl*(.34+.5*mix(mix(uKick, uTone, smoothstep(.3, .5, k)), uHigh, smoothstep(.55, .75, k)))*exp(-max(d.y, 0.)/(.04+.34*lvl*shaft));
+    c+=tint*shaft*lvl*lvl*(.38+mix(mix(.12*uKick, .75*uTone, smoothstep(.3, .5, k)), .75*uHigh, smoothstep(.55, .75, k)))*exp(-max(d.y, 0.)/(.04+.34*lvl*shaft));
     float wave=pulse(d.y, 1.5, .2);
-    c+=tint*wave*.26+cSun*pow(s, 14.)*.3*uKick;
-    if(uAurora>.01)c+=(curtain(az, d.y, 0.)+curtain(az, d.y, 1.))*uAurora*(.16+.75*uOpen+.12*uKick)*(1.-cover*.75);
+    c+=tint*wave*.2+cSun*pow(s, 14.)*.12*uKick;
+    if(uAurora>.01)c+=(curtain(az, d.y, 0.)+curtain(az, d.y, 1.))*uAurora*(.16+.75*uOpen+.45*uTone)*(1.-cover*.75);
     c+=cSun*smoothstep(.99935, .99955, s)*(9.+3.*uKick);
     vec3 cloud=cHaze*.55+cTop*.4+cSun*(.03+.34*pow(s, 3.)*(1.-cl*.6))+cGlint*.02*length(cHaze)*3.+cLamp*.01*exp(-d.y*3.);
-    c=mix(c, cloud*(.8+.5*uOpen)+(cloud*1.4+tint*.5)*wave*(1.2-cl), cover*.82);
+    c=mix(c, cloud*(.8+.5*uOpen)+(cloud*.6+tint*.3)*wave*(1.2-cl), cover*.82);
     gl_FragColor=vec4(c, 1.);
   }
 `;
@@ -479,7 +501,7 @@ export function stage(
           vec4 m=viewMatrix*vec4(p, 1.);
           vD=-m.z;
           gl_Position=projectionMatrix*m;
-          gl_PointSize=vD<1.2?0.:min(${size.toFixed(3)}*(.6+.8*h)*uPx/vD, 60.);
+          gl_PointSize=vD<1.2?0.:(1.+.9*uHigh*step(.45, h))*min(${size.toFixed(3)}*(.6+.8*h)*uPx/vD, 60.);
         }
       `,
       `

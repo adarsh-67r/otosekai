@@ -205,7 +205,7 @@ const BLOCK_F = `
     vec3 a=pow(t.rgb, vec3(2.2));
     float r=hash(floor(uv*ROWS[k])+vI.y*71.), lvl=vI.x<.5?uLevel.x:vI.x<1.5?uLevel.y:uLevel.z;
     vec3 bounce=haze(vec3(0., .12, -1.))*1.6+cLamp*.16*exp(-vW.y*.13)*step(vI.x, .5)+orb(vW)*.5;
-    vec3 c=a*bounce+a*t.a*mix(3.8, 1.7, exp(-length(vV)*.03))*show*(r>.7?.35+2.2*lvl:1.); // most windows just glow, some follow the sound
+    vec3 c=a*bounce+a*t.a*mix(3.8, 1.7, exp(-length(vV)*.03))*show*(r>.7?.35+1.8*lvl+2.6*answer(r*3.3-2.3):1.); // most windows just glow, some follow the sound
     c+=haze(vec3(0., .2, -1.))*.35*pow(1.-abs(dot(normalize(vV), vN)), 4.);
     if(vN.y>.5)c=bounce*.05;
     else if(vI.x<.5&&face&&vI.w<.5&&vW.y<4.6)c=vW.y>4.35?bounce*.12:shop(along+vI.y*40., vW.y, vV, sign(vN.x));
@@ -430,7 +430,7 @@ export function buildCity(
         varying float vF;
         void main(){
           vec3 t=texture2D(signs, vU).rgb;
-          float beat=vI.z>.72?.7+.35*uKick:.85+.15*uLevel.y;
+          float beat=vI.z>.72?.7+.35*uKick:.85+.15*uLevel.y+.9*answer(vI.z/.72);
           float on=mix(.4, 1., reveal(-vW.z));
           vec3 neon=mix(vK*.10+.006, vec3(.62, .56, .46), smoothstep(.45, .85, t.r))*beat*.8+vK*t.g*.12, panel=mix(mix(vK, vec3(1., .9, .74), .6)*.5*beat, vec3(.02), t.r);
           vec3 c=vF<.5?vK*.04:(vI.z<.32?panel:neon)*on;

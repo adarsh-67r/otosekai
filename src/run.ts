@@ -3,7 +3,7 @@ import { BANDS, type Hit, type Song } from './analysis';
 import { along, random, when } from './kit';
 
 export type Block = { t: number; lane: number; kind: 'low' | 'high' | 'full' }; // jump it, slide under it, or change lane
-export type Note = { t: number; x: number; y: number; of?: number }; // of: only there once you have picked up this piece of equipment
+export type Note = { t: number; x: number; y: number; of?: number; as?: number }; // as: what you hear, 0 a drum, 1 a note, 2 something high. of: only there once you have picked up this piece of equipment
 export type Gear = { t: number; lane: number; kind: 'jetpack' | 'magnet' | 'shield'; until: number };
 export type Track = { blocks: Block[]; notes: Note[]; path: number[]; gear: Gear[]; beats: number[] };
 export const FLY = 3.3; // how high the jetpack takes you: over everything, under every roof
@@ -49,8 +49,11 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
   });
 
   // What is heard on each beat, and everywhere between them.
+  type Heard = { t: number; i: number; u: number; force: number; as: number };
+  const as = (h?: Hit) =>
+    !h || Math.max(h.kick, h.snare) > Math.max(h.tone, h.high) ? 0 : h.tone >= h.high * 0.7 ? 1 : 2;
   const on: (Hit | undefined)[] = Array(n).fill(undefined),
-    between: { t: number; i: number; u: number; force: number }[] = [];
+    between: Heard[] = [];
   {
     let i = 0;
     for (const h of a.hits) {
@@ -65,7 +68,8 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
         continue;
       }
       const step = Math.round(u * a.split[i]) / a.split[i];
-      if (step > 0 && step < 1 && Math.abs(u - step) < slack) between.push({ t: h.t, i, u, force: h.force });
+      if (step > 0 && step < 1 && Math.abs(u - step) < slack)
+        between.push({ t: h.t, i, u, force: h.force, as: as(h) });
     }
   }
 
@@ -164,22 +168,28 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
     }
     return 0.95;
   };
-  const heard: { t: number; i: number; u: number; force: number }[] = [];
+  const heard: Heard[] = [];
   for (let i = 2; i < n - 1; i++) {
     // where little is playing, the beat itself still leads the way
     const bare = [-2, -1, 0, 1, 2].filter((k) => on[i + k]).length < 2;
-    if (actions.has(i) || bare) heard.push({ t: a.beats[i], i, u: 0, force: 1 });
-    else if (on[i]) heard.push({ t: a.beats[i], i, u: 0, force: on[i]!.force + 0.25 });
+    if (actions.has(i) || bare) heard.push({ t: a.beats[i], i, u: 0, force: 1, as: as(on[i]) });
+    else if (on[i]) heard.push({ t: a.beats[i], i, u: 0, force: on[i]!.force + 0.25, as: as(on[i]) });
   }
   heard.push(...between.filter((h) => h.i >= 2 && h.i < n - 2));
   const kept: typeof heard = [];
-  for (const h of heard.filter((x) => x.force >= FAINT[level]).sort((p, q) => q.force - p.force || p.t - q.t)) {
+  for (const h of heard
+    .filter((x) => x.force >= FAINT[level])
+    .sort((p, q) => q.force - p.force || p.t - q.t)) {
     // the strongest first, so a soft hit never pushes out a loud one
     if (kept.every((k) => Math.abs(k.t - h.t) >= DENSE[level])) kept.push(h);
   }
   kept.sort((p, q) => p.t - q.t);
-  const spot = (h: (typeof kept)[number]) => path[h.i] + h.u * ((path[h.i + 1] ?? path[h.i]) - path[h.i]);
-  for (const h of kept) notes.push({ t: h.t, x: spot(h), y: height(h.t, h.i) });
+  // Between two lanes a note waits halfway, where it can be caught from either, until you have had time to change over.
+  const spot = (h: Heard) => {
+    const u = h.u > 0.5 && (a.beats[h.i + 1] - h.t > 0.15 || h.u < 0.72) ? 0.5 : h.u;
+    return path[h.i] + u * ((path[h.i + 1] ?? path[h.i]) - path[h.i]);
+  };
+  for (const h of kept) notes.push({ t: h.t, x: spot(h), y: height(h.t, h.i), as: h.as });
   // Equipment. A jetpack waits on every big drop. In between, loud parts have shields and calmer ones magnets, one lane away from the safe line.
   const gear: Gear[] = [],
     after = (i: number, seconds: number) =>
@@ -210,9 +220,10 @@ export function makeTrack(a: Song, moments: number[], level: Level = 'normal'): 
     if (g.kind === 'shield') return;
     for (const h of kept) {
       if (h.t <= g.t + 0.05 || h.t >= g.until - (g.kind === 'jetpack' ? 0.7 : 0)) continue;
-      if (g.kind === 'jetpack') notes.push({ t: h.t, x: spot(h), y: FLY + 0.95, of: k });
+      if (g.kind === 'jetpack') notes.push({ t: h.t, x: spot(h), y: FLY + 0.95, of: k, as: h.as });
       else if (!h.u)
-        for (const l of [-1, 0, 1]) if (l !== path[h.i]) notes.push({ t: h.t, x: l, y: 0.95, of: k });
+        for (const l of [-1, 0, 1])
+          if (l !== path[h.i]) notes.push({ t: h.t, x: l, y: 0.95, of: k, as: h.as });
     }
   });
   return {

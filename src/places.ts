@@ -7,7 +7,7 @@ import type { Tones } from './field';
 import type { Kind } from './journey';
 import { along, GLOW, smooth } from './kit';
 import { noise, rgb, rocks, tuft } from './nature';
-import { lit, ROCK, WATER, type Built, type Leg, type Mood, type Stage } from './stage';
+import { CAST, lit, ROCK, WATER, type Built, type Leg, type Mood, type Stage } from './stage';
 
 type Site = { kit: Stage; art: Shore; leg: Leg; song: Song; tones: Tones; rnd: () => number };
 type Size = [number, number, number];
@@ -74,7 +74,7 @@ function site({ kit, art, leg, song, rnd }: Site) {
               if(n.y<0.)n=-n;
               float d=vA.x, s=vA.y, far=distance(vW, cameraPosition), near=exp(-far*.06), grain=soft(vW.xz*31.)*.5+soft(vW.xz*13.)*.5;
               ${PULSE} ${paint}c*=shade(vW);
-              c+=pulse*.12;
+              c+=pulse*.12*smoothstep(1., .8, uBeat);
               c*=mix(.8, 1.12, reveal(s));
               c+=cMid*crest(s)*.25;
               gl_FragColor=vec4(mist(c, vW), 1.);
@@ -120,7 +120,9 @@ function site({ kit, art, leg, song, rnd }: Site) {
       extra,
     );
   const stand = (g: THREE.BufferGeometry, m: THREE.Material, at: THREE.Matrix4[]) => {
-    if (at.length) many(g, m, at);
+    if (!at.length) return;
+    const o = many(g, m, at);
+    if (!m.transparent) o.layers.enable(CAST);
   };
   // The three rocks, scattered: `where` says how often, how far out and how big.
   const boulders = (
@@ -236,7 +238,7 @@ function canyon(at: Site): Built {
       vec3 sand=vec3(.62, .33, .17)*(.7+.35*soft(vW.xz*.35)+.35*(grain-.5)*(.3+near));
       float steep=smoothstep(.93, .75, n.y);
       c=mix(sunlit(sand, normalize(n+vec3((grain-.5)*.3, 0., sin(d*4.+soft(vW.xz*.6)*8.)*.06*near))), sunlit(rock_, m), steep);
-      c+=orb(vW)*sand;
+      c+=orb(vW)*sand+rock_*mix(cGlint, vec3(1., .8, .5), .6)*steep*uTone*1.6*smoothstep(2.6, 0., abs(vW.y-3.-20.*uPitch));
     `,
   );
   const arch = new THREE.TorusGeometry(1, 0.19, 14, 60, Math.PI),
@@ -365,7 +367,7 @@ function lava(at: Site): Built {
       c=sunlit(a, m)+a*orb(vW)*2.;
       float line_=net(vW.xz*.33+(vec2(soft(vW.xz*.6), soft(vW.xz*.6+9.))-.5)*1.4), bankd=smoothstep(.4, -1.9, vW.y)*smoothstep(40., 24., abs(d));
       float open_=(smoothstep(5., 9., abs(d))*smoothstep(34., 18., abs(d))+.10)*smoothstep(.35, .7, soft(vW.xz*.09)+.1);
-      c+=hot(line_*open_*(.12+.5*uKick+.12*uLevel.y)*(.3+near*1.4))+hot(.22+.2*uLevel.x)*bankd*.5;
+      c+=hot(line_*open_*(.14+.3*uKick+.55*uTone*smoothstep(.25, .0, abs(fract(s*.03)-uPitch))+.12*uLevel.y)*(.3+near*1.4))+hot(.22+.2*uLevel.x)*bankd*.5;
       c+=hot(.2)*smoothstep(9., 0., vW.y)*smoothstep(16., 30., abs(d))*.12;
     `,
     HOT,
@@ -393,7 +395,7 @@ function lava(at: Site): Built {
             vec2 g=vec2(vA.x*.5, vA.y*.22-uTime*.35);
             g+=(vec2(soft(g*1.4), soft(g*1.4+7.))-.5)*1.6;
             float f=soft(g)*.5+soft(g*2.3+uTime*.05)*.3+soft(g*5.)*.2, x=smoothstep(.36, .68, f);
-            gl_FragColor=vec4(mist(vec3(.03, .012, .008)+hot(x*(.32+.35*uLevel.x+.3*uKick)), vW), 1.);
+            gl_FragColor=vec4(mist(vec3(.03, .012, .008)+hot(x*(.36+.35*uLevel.x+.12*uKick)), vW), 1.);
           }
         `,
     ),
@@ -502,7 +504,7 @@ function snow(at: Site): Built {
       vec3 white=vec3(.78, .84, .95);
       c=mix(sunlit(a, m), sunlit(white, sn)+white*cTop*.35, cover);
       vec2 g=vW.xz*24.;
-      c+=cover*step(.985, hash(floor(g)))*smoothstep(.45, .1, length(fract(g)-.5))*smoothstep(13., 5., far)*(.25+uLevel.z)*(cSun*.5+cHaze*2.);
+      c+=cover*step(.985, hash(floor(g)))*smoothstep(.45, .1, length(fract(g)-.5))*smoothstep(13., 5., far)*(.25+uLevel.z*.5+3.*uHigh)*(cSun*.5+cHaze*2.);
       c+=orb(vW)*white*.8;
       c+=cover*mix(cLow, cGlint, .5)*uAurora*uOpen*.02;
     `,
@@ -529,7 +531,7 @@ function snow(at: Site): Built {
     thing(
       `
         float rim=pow(1.-abs(dot(v, n)), 2.);
-        c=sunlit(vec3(.35, .55, .75), n)*.7+haze(reflect(v, n))*.6+vec3(.55, .72, .85)*(rim*.25+.08+.12*answer(vH)+.12*flare)*(.35+.65*smoothstep(0., 2., vL.y));
+        c=sunlit(vec3(.35, .55, .75), n)*.7+haze(reflect(v, n))*.6+vec3(.55, .72, .85)*(rim*.25+.08+.6*answer(vH)+.12*flare)*(.35+.65*smoothstep(0., 2., vL.y));
       `,
     ),
     shards,
@@ -638,7 +640,7 @@ function fields(at: Site): Built {
         vec3 petal=vH<.25?vec3(.8, .16, .1):vH<.45?vec3(.9, .7, .2):vH<.62?vec3(.42, .36, .75):vH<.78?mix(cMid, vec3(.9), .3):vec3(.92, .88, .8);
         vec3 a=vP<.5?vec3(.1, .2, .04):vP<1.5?petal*petal*(.75+2.*length(vL.xz)):vec3(.9, .6, .1);
         if(vP>.5&&n.y<0.)n=-n;
-        c=a*(mix(cHaze, cTop, .5)*1.4+cSun*(.35+.4*pow(max(dot(v, uSunDir), 0.), 2.)))+a*orb(vW)+petal*step(.5, vP)*.13*answer(vH);
+        c=a*(mix(cHaze, cTop, .5)*1.4+cSun*(.35+.4*pow(max(dot(v, uSunDir), 0.), 2.)))+a*orb(vW)+petal*step(.5, vP)*.8*answer(vH);
       `,
       SWAY,
       { side: THREE.DoubleSide },
@@ -746,7 +748,7 @@ function sky(at: Site): Built {
       float k=hash(floor(g)), gap=smoothstep(.0, .05, min(min(f.x, 1.-f.x)/.62*.62, min(f.y, 1.-f.y))), paved=smoothstep(4.9, 4.3, abs(d)+.8*(soft(vW.xz)-.5));
       vec3 a=stone(vW, n, m), tile_=vec3(.6, .56, .52)*(.6+.4*k)*(.35+.65*gap)*(.75+.5*soft(vW.xz*3.)), grass=mix(vec3(.09, .19, .05), vec3(.26, .32, .09), soft(vW.xz*.8))*(.7+.6*grain);
       c=mix(sunlit(mix(grass, tile_, paved), n), sunlit(a*.7, m), smoothstep(.75, .45, n.y))*1.15+orb(vW)*tile_;
-      c+=mix(cMid, cGlint, k)*paved*step(.8, k)*gap*uKick*.5*exp(-abs(s-uPlay-14.)*.06);
+      c+=mix(cMid, cGlint, k)*paved*gap*uTone*1.2*smoothstep(.16, .05, abs(k-uPitch))*exp(-abs(s-uPlay-14.)*.06);
     `,
   );
   const isle = new THREE.IcosahedronGeometry(1, 12),
@@ -786,7 +788,7 @@ function sky(at: Site): Built {
         vec3 a=stone(vW, n, m);
         float top=smoothstep(.55, .8, n.y)*step(-.05, vL.y);
         vec3 grass=mix(vec3(.1, .2, .05), vec3(.28, .33, .1), soft(vW.xz*.4));
-        c=sunlit(mix(a*.85, grass, top), mix(m, n, top))*1.15+tone*answer(vH)*.12*smoothstep(-.3, -1.2, vL.y);
+        c=sunlit(mix(a*.85, grass, top), mix(m, n, top))*1.15+tone*answer(vH)*.4*smoothstep(-.3, -1.2, vL.y);
       `,
       `o.y=(sin(uTime*(.3+vH*.3)+vH*30.)*.5+uKick*.45)*(1.+vH);`,
     ),
@@ -984,7 +986,7 @@ function reef(at: Site): Built {
     },
     CORAL = `
       vec3 a=mix(tone, vH<.5?vec3(1., .32, .22):vec3(1., .62, .32), .75);
-      c=sunlit(a*(.6+.3*vL.y), n)*2.6+a*vec3(.16, .15, .14)+a*orb(vW)+tone*.12*answer(vH)*smoothstep(1., 2.2, vL.y)+cSun*a*.25*max(n.y, 0.)*net(vW.xz*.5+uTime*.12);
+      c=sunlit(a*(.6+.3*vL.y), n)*2.6+a*vec3(.16, .15, .14)+a*orb(vW)+a*.9*answer(vH)*smoothstep(.2, 2.2, vL.y)+cSun*a*.25*max(n.y, 0.)*net(vW.xz*.5+uTime*.12);
     `;
   strew(join(limbs), thing(CORAL), a, b, Math.round(26 + 22 * leg.busy), near(1));
   strew(tubes, thing(CORAL, '', { side: THREE.DoubleSide }), a, b, 26, near(1.1));
@@ -1097,7 +1099,7 @@ function reef(at: Site): Built {
     thing(
       `
         float rim=pow(1.-abs(dot(v, n)), 1.6);
-        c=mix(tone, vec3(1.), .15)*(vP<.5?.08+rim*.5+.12*answer(vH):.14)*(.7+.4*lvl);
+        c=mix(tone, vec3(1.), .15)*(vP<.5?.08+rim*.5+.6*answer(vH):.14)*(.7+.4*lvl);
       `,
       `
         float sq=max(uSnare, uKick*.6)*.8;
@@ -1236,7 +1238,7 @@ function cave(at: Site): Built {
             vec3 a=stone(vW, n, m)*vec3(.75, .78, .9);
             vec3 c=a*glows(vW)*(1.4-vW.y*.05)*(.6+.6*m.y*m.y+.4*abs(m.x))+a*orb(vW)*1.6+a*mix(cHaze, cTop, .5);
             float vein=smoothstep(.04, .0, abs(soft(vW.zy*.35+vW.x*.2)-.5))*smoothstep(.5, .7, soft(vW.zy*.09+4.));
-            c+=vec3(.6, .58, .5)*vein*(.04+.12*uHigh);
+            c+=vec3(.6, .58, .5)*vein*(.04+.5*uHigh);
             gl_FragColor=vec4(mist(c+cMid*crest(-vW.z)*.4, vW), 1.);
           }
         `,
@@ -1298,7 +1300,7 @@ function cave(at: Site): Built {
       `
         float rim=pow(1.-abs(dot(v, n)), 1.8), deep=soft(vL.xy*5.+vH*9.)*.6+.4;
         vec3 t=mix(tone, vec3(.8, .78, .82), .45);
-        c=t*(.10+.16*deep+.25*rim+.12*n.y+(.22*answer(vH)+.12*lvl)*deep+.3*flare*deep)+vec3(.6)*pow(max(dot(reflect(v, n), normalize(uOrb-vW)), 0.), 8.);
+        c=t*(.10+.16*deep+.25*rim+.12*n.y+(.8*answer(vH)+.12*lvl)*deep+.3*flare*deep)+vec3(.6)*pow(max(dot(reflect(v, n), normalize(uOrb-vW)), 0.), 8.);
       `,
     ),
     up,
@@ -1338,14 +1340,15 @@ function tunnel(at: Site): Built {
           if(dot(n, vW-cameraPosition)>0.)n=-n;
           float s=vA.y, u=min(vA.x, 1.-vA.x)*2., far=distance(vW, cameraPosition);
           vec2 g=vec2(s*.8, u*34.), f=fract(g);
-          float bar=hash(vec2(floor(g.x), 7.)), lvl=bar<.34?uLevel.x:bar<.67?uLevel.y:uLevel.z, row=floor(g.y)/34., reach=.16+.74*lvl*(.35+.65*abs(sin(floor(g.x)*.9+uTime*1.3)))*(.75+.4*uBeat);
+          float bar=hash(vec2(floor(g.x), 7.)), lvl=bar<.34?uLevel.x:bar<.67?uLevel.y:uLevel.z, row=floor(g.y)/34., reach=.16+.74*lvl*(.35+.65*abs(sin(floor(g.x)*.9+uTime*1.3)))*(.9+.1*uBeat);
           float dot_=smoothstep(.08, .16, f.x)*smoothstep(.92, .84, f.x)*smoothstep(.1, .25, f.y)*smoothstep(.9, .75, f.y), on=step(row, reach)*step(.15, row), seam=smoothstep(.0, .05, abs(fract(s/8.)-.5));
           vec3 tone=cLamp*mix(vec3(.8, .8, .85), vec3(1.), row);
           vec3 wall=vec3(.16, .155, .145)*(.55+.5*soft(vec2(s*.5, u*9.))+.2*soft(vec2(s*3., u*2.)))*seam;
           float inside=smoothstep(1., 3., min(s-uFrom, uTo-s));
-          vec3 c=wall*(cLamp*(.42+.25*uKick)+orb(vW)*1.2)+tone*dot_*(on*(.26+.2*uKick)+.012)*inside*mix(1., .55, smoothstep(20., 90., far));
+          vec3 c=wall*(cLamp*(.5+.05*uKick)+orb(vW)*1.2)+tone*dot_*(on*(.3+.9*answer(bar))+.012)*inside*mix(1., .55, smoothstep(20., 90., far));
           c=mix(vec3(.05, .05, .055)*(haze(n)*4.+.05)*(.7+.5*soft(vW.xy*.6)), c, inside);
-          gl_FragColor=vec4(mist(c+cMid*crest(s)*.5, vW), 1.);
+          // close walls on every side would flash with the wave, so here it only shows on the road
+          gl_FragColor=vec4(mix(mist(c+cMid*crest(s)*.5, vW), c, .75*exp(-far*uFog)), 1.);
         }
       `
         .replace(/uFrom/g, `(${a.toFixed(2)})`)
@@ -1376,7 +1379,7 @@ function tunnel(at: Site): Built {
   );
   stand(
     plain(arc),
-    thing(`c=mix(cLamp,vec3(1.),.35)*(.5+.9*flare+.2*uKick+.4*uSnare);`),
+    thing(`c=mix(cLamp,vec3(1.),.35)*(.55+.9*flare+.05*uKick+.25*uSnare);`),
     show.map((q) => beside(q.s, 0, 0, [1, 1, q.first ? 2.6 : 1])),
   );
   ground(
@@ -1385,7 +1388,7 @@ function tunnel(at: Site): Built {
     `
       float tar=.5+.5*grain, line_=step(abs(abs(d)-1.35), .07)*step(.5, fract(s*.12))+step(abs(abs(d)-5.9), .08);
       vec3 v=normalize(vW-cameraPosition);
-      c=mix(vec3(.028, .03, .035)*tar, vec3(.4), line_*.6)*(cLamp*(.6+.2*uKick)+orb(vW)+haze(vec3(0., .3, -1.)));
+      c=mix(vec3(.028, .03, .035)*tar, vec3(.4), line_*.6)*(cLamp*(.68+.05*uKick)+orb(vW)+haze(vec3(0., .3, -1.)));
       float gloss=pow(1.-max(-v.y, 0.), 3.), x=d/6.9, wet=.6+.4*soft(vW.xz*.7);
       c+=cLamp*(.04+.16*uLevel.y*smoothstep(.2, 1., abs(x))+(.05+.12*uKick)*smoothstep(.5, .95, abs(sin(s*.31))))*gloss*wet;
     `,
@@ -1486,7 +1489,7 @@ function shrine(at: Site): Built {
     thing(
       `
         vec3 a=vP<.5?vec3(.62, .075, .03)*(.8+.3*soft(vL.xy*vec2(9., 1.5))):vP<1.5?vec3(.018, .017, .018):vec3(.5, .32, .08);
-        c=sunlit(a, n)*1.35+a*orb(vW)*1.3+a*cLamp*(.2+1.1*flare)*(.35+.65*smoothstep(8., 1., vW.y))+haze(reflect(v, n))*pow(1.-abs(dot(v, n)), 4.)*.4;
+        c=sunlit(a, n)*1.35+a*orb(vW)*1.3+a*cLamp*(.2+1.1*flare+1.3*uTone)*(.35+.65*smoothstep(8., 1., vW.y))+haze(reflect(v, n))*pow(1.-abs(dot(v, n)), 4.)*.4;
       `,
     ),
     gates.map((s) => beside(s, 0, 0, [1, 0.92 + 0.3 * loud(s), 1])),
@@ -1514,7 +1517,7 @@ function shrine(at: Site): Built {
     thing(
       `
         vec3 t=vH<.55?cLamp:mix(tone, vec3(1.), .2);
-        c=vP<.5?vec3(.03):t*(.5+.3*smoothstep(.7, .1, vL.y)+.45*answer(vH)+.4*flare);
+        c=vP<.5?vec3(.03):t*(.5+.3*smoothstep(.7, .1, vL.y)+1.1*answer(vH)+.4*flare);
       `,
       `
         float gap=length(instanceMatrix[3].xz-uOrb.xz), wake=exp(-gap*.09)*sin(gap*.8-uTime*6.);
@@ -1623,7 +1626,7 @@ const SHINE = () =>
       varying float vH;
       void main(){
         vec3 tone=vH<.34?cLow:vH<.67?cMid:cGlint, t=vH<.55?cLamp:mix(tone, vec3(1.), .2);
-        gl_FragColor=vec4(t*.16*pow(max(0., 1.-length(vU)), 2.5)*(.6+uKick)*exp(-distance(vW, cameraPosition)*uFog), 1.);
+        gl_FragColor=vec4(t*.16*pow(max(0., 1.-length(vU)), 2.5)*(.6+.4*uKick+3.*uTone)*exp(-distance(vW, cameraPosition)*uFog), 1.);
       }
     `,
     {},
